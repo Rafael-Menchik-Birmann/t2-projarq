@@ -338,3 +338,19 @@ Spring Cloud Gateway, e o código Java é verificado pelo compilador); rotas des
 
 **Consequência.** O gateway não autentica: a gestão continua aplicando HTTP Basic e a regra de propriedade,
 e o gateway apenas repassa o cabeçalho `Authorization`.
+
+## P2-D6 — Cadastro da rede por HTTP síncrono, com timeouts e distinção 404 × indisponível
+
+**Decisão.** A gestão consulta o `cadastro-rede` por REST síncrono (`RestClient` + `@LoadBalanced`, nome
+lógico resolvido pelo Eureka), com timeouts curtos (2 s conexão / 3 s leitura). 404 significa "não existe"
+(regra de negócio); qualquer outra falha significa "indisponível" (503) e interrompe validação e aprovação.
+Banco próprio em servidor PostgreSQL separado; carga inicial por Flyway.
+
+**Por quê.** Validar e aprovar exigem resposta imediata sobre a existência de aeroportos, vagas e aerovias;
+aprovar com dados não conferidos violaria as regras. Por isso **não** há fallback com dados antigos para
+essas operações. Leituras de planos não dependem do cadastro (cópia dos dados da aerovia no trecho, P2-D3).
+
+**Alternativas.** Réplica local do cadastro alimentada por eventos (mais disponibilidade, porém
+consistência eventual e mais infraestrutura, desnecessária para dados que quase não mudam); Feign
+(equivalente, mais uma dependência); mesmo servidor de banco com esquemas distintos (rejeitado para deixar
+explícito que não há acesso direto ao banco do outro serviço).

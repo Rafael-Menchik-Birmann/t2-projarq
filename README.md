@@ -10,9 +10,9 @@ Evolução do monólito da Parte 1 em **quatro etapas**, cada uma marcada por um
 | `etapa-3` | Cadastro de aeroportos e aerovias extraído para microsserviço (HTTP síncrono) |
 | `etapa-4` | Registro de aprovações por RabbitMQ (outbox transacional, consumidor idempotente) |
 
-> **Este commit corresponde à etapa 2.** Documentação: [etapa 1](docs/parte2/etapa1-diagnostico-e-preparacao.md) · [etapa 2](docs/parte2/etapa2-gateway-e-descoberta.md).
+> **Este commit corresponde à etapa 3.** Documentação: [etapa 1](docs/parte2/etapa1-diagnostico-e-preparacao.md) · [etapa 2](docs/parte2/etapa2-gateway-e-descoberta.md) · [etapa 3](docs/parte2/etapa3-extracao-cadastro.md) · [contrato do cadastro](docs/contratos/cadastro-rede-http.md).
 
-## Executar (etapa 2)
+## Executar (etapa 3)
 
 ```bash
 docker compose up --build
@@ -20,7 +20,8 @@ docker compose up --build
 
 - Ponto de entrada (gateway): http://localhost:8080 — ex.: `curl -u ana:ana123 http://localhost:8080/api/planos`
 - Swagger UI da gestão pelo gateway: http://localhost:8080/docs/gestao/swagger-ui.html
-- Painel do Eureka: http://localhost:8761
+- Swagger UI do cadastro pelo gateway: http://localhost:8080/docs/cadastro/swagger-ui.html
+- Painel do Eureka (gestao-planos, cadastro-rede e api-gateway registrados): http://localhost:8761
 - Usuários (HTTP Basic): `ana` / `ana123`, `bruno` / `bruno123`, `carla` / `carla123`
 - Data de referência dos dados iniciais: **2027-01-15**
 

@@ -17,8 +17,6 @@ import java.io.IOException;
  * Autenticação HTTP Basic, sem sessão. Regras:
  * <ul>
  *   <li>documentação (Swagger/OpenAPI) e health: públicos;</li>
- *   <li>cadastro da rede (/api/aeroportos, /api/aerovias): público — é dado de referência, usado também
- *       por outros clientes (o mesmo vale quando ele vira microsserviço);</li>
  *   <li>todo o resto (planos, frota, ocupação): exige usuário autenticado. A AUTORIZAÇÃO sobre cada plano
  *       (somente o criador opera sobre ele) é regra de domínio: {@code PlanoDeVoo.exigirCriador}.</li>
  * </ul>
@@ -36,7 +34,6 @@ public class SegurancaConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**",
                                 "/actuator/health", "/actuator/info", "/error").permitAll()
-                        .requestMatchers("/api/aeroportos/**", "/api/aerovias/**").permitAll()
                         .anyRequest().authenticated())
                 .httpBasic(basic -> basic.authenticationEntryPoint(SegurancaConfig::naoAutenticado))
                 .exceptionHandling(e -> e.authenticationEntryPoint(SegurancaConfig::naoAutenticado));

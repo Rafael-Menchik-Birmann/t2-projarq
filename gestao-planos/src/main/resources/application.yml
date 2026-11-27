@@ -1,6 +1,11 @@
 app:
   # Data de referência dos dados iniciais (planos aprovados e reservas). Vale antes da 1ª carga do banco.
   data-referencia: ${DATA_REFERENCIA:2027-01-15}
+  cadastro:
+    # microsserviço de cadastro da rede: nome lógico resolvido pelo Eureka (load balancer)
+    url: ${CADASTRO_URL:http://cadastro-rede}
+    timeout-conexao: ${CADASTRO_TIMEOUT_CONEXAO:2s}
+    timeout-leitura: ${CADASTRO_TIMEOUT_LEITURA:3s}
   relogio:
     zona: America/Sao_Paulo
     # Opcional: fixa o "agora" da aplicação (ex.: 2027-01-15T12:00:00) para testes/simulações.

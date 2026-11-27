@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -38,18 +39,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integração de ponta a ponta da gestão: PostgreSQL real (Testcontainers), migrações Flyway com os dados
  * iniciais, segurança HTTP Basic e chamadas à API, seguindo o roteiro de demonstração (os testes
- * compartilham o banco). "Agora" fixado em 2026-12-01 12:00. Requer Docker (sem Docker, é ignorado).
+ * compartilham o banco). O cadastro da rede (outro serviço) é um stub em memória ligado à mesma porta.
+ * "Agora" fixado em 2026-12-01 12:00. Requer Docker (sem Docker, é ignorado).
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"app.relogio.agora=2026-12-01T12:00:00", "eureka.client.enabled=false"})
 @AutoConfigureMockMvc
+@Import(CadastroDaRedeDeTeste.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ApiIntegracaoTest {
 
@@ -90,11 +92,9 @@ class ApiIntegracaoTest {
 
     @Test
     @Order(2)
-    void seguranca_semCredenciaisRecebe401_cadastroDaRedeEhPublico() throws Exception {
+    void seguranca_semCredenciaisRecebe401() throws Exception {
         mvc.perform(get("/api/planos")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/aerovias").param("origem", "POA")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
-        mvc.perform(get("/api/aeroportos/POA/vagas")).andExpect(jsonPath("$.length()").value(41));
+        mvc.perform(get("/api/planos").with(httpBasic("ana", "errada"))).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -166,18 +166,22 @@ class ApiIntegracaoTest {
 
     @Test
     @Order(50)
-    void cadastroDaRede_novosRecursosSemAlterarRegras() throws Exception {
-        mvc.perform(post("/api/aerovias").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"id\":\"R1\",\"origem\":\"POA\",\"destino\":\"GRU\",\"distanciaKm\":10}")).andExpect(status().isConflict());
-        mvc.perform(post("/api/aeroportos").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"codigo\":\"SDU\",\"nome\":\"Santos Dumont\",\"quantidadeVagas\":20}")).andExpect(status().isCreated());
-        mvc.perform(post("/api/aerovias").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"id\":\"R9\",\"origem\":\"GRU\",\"destino\":\"SDU\",\"distanciaKm\":340}")).andExpect(status().isCreated());
-        mvc.perform(put("/api/aerovias/R9").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isMethodNotAllowed());
-        long id = criarPlano("ana", "PR-GOA", "GRU", "SDU", D + "T22:00:00");
-        incluirTrecho("ana", id, "R9", 30000, D + "T22:00:00", pouso(20, 30)).andExpect(status().isCreated());
-        assertTrue(validar("ana", id).contains("\"valido\":true"));
+    void cadastroIndisponivel_naoAprovaComDadosQueNaoConseguiuObter() throws Exception {
+        long id = criarPlano("ana", "PR-GOA", "POA", "FLN", D + "T22:00:00");
+        incluirTrecho("ana", id, "R1", 31000, D + "T22:00:00", pouso(4, 30)).andExpect(status().isCreated());
+        CadastroDaRedeDeTeste.CADASTRO.indisponivel = true;
+        try {
+            mvc.perform(como("ana", get("/api/planos/{id}/validacao", id))).andExpect(status().isServiceUnavailable());
+            mvc.perform(como("ana", post("/api/planos/{id}/aprovacao", id)))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.dependencia").value("cadastro-rede"));
+            mvc.perform(como("ana", get("/api/planos/{id}", id))).andExpect(jsonPath("$.situacao").value("EM_EDICAO"));
+        } finally {
+            CadastroDaRedeDeTeste.CADASTRO.indisponivel = false;
+        }
+        mvc.perform(como("ana", post("/api/planos/{id}/aprovacao", id))).andExpect(status().isOk());
+        incluirTrecho("ana", criarPlano("ana", "PR-GOA", "POA", "FLN", D + "T23:00:00"), "R99", 30000, D + "T23:00:00", pouso(1, 30))
+                .andExpect(status().isNotFound());
     }
 
     // ------------------------------------------------------------------ auxiliares

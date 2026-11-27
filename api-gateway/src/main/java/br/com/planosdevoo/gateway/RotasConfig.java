@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
  * Eureka, com balanceamento entre as instâncias registradas. Cada rota tem um circuit breaker cujo fallback
  * devolve 503 em formato RFC 7807 quando o destino não está disponível.
  * <p>
- * ETAPA 2: tudo ainda é atendido pelo monólito (gestao-planos), inclusive o cadastro da rede.
+ * ETAPA 3: o cadastro da rede passou a ser o microsserviço cadastro-rede; os caminhos externos não mudaram.
  */
 @Configuration
 public class RotasConfig {
@@ -24,17 +24,21 @@ public class RotasConfig {
                         .filters(f -> f.circuitBreaker(c -> c.setName("gestao-planos")
                                 .setFallbackUri("forward:/fallback/gestao-planos")))
                         .uri("lb://gestao-planos"))
-                // cadastro da rede: na etapa 2 ainda é um módulo do monólito
+                // cadastro da rede: microsserviço próprio desde a etapa 3 (mesmos caminhos externos)
                 .route("cadastro-rede", r -> r
                         .path("/api/aeroportos/**", "/api/aerovias/**")
                         .filters(f -> f.circuitBreaker(c -> c.setName("cadastro-rede")
                                 .setFallbackUri("forward:/fallback/cadastro-rede")))
-                        .uri("lb://gestao-planos"))
+                        .uri("lb://cadastro-rede"))
                 // documentação OpenAPI da gestão: /docs/gestao/swagger-ui.html → /swagger-ui.html (adaptação de caminho)
                 .route("docs-gestao", r -> r
                         .path("/docs/gestao/**")
                         .filters(f -> f.stripPrefix(2))
                         .uri("lb://gestao-planos"))
+                .route("docs-cadastro", r -> r
+                        .path("/docs/cadastro/**")
+                        .filters(f -> f.stripPrefix(2))
+                        .uri("lb://cadastro-rede"))
                 .build();
     }
 }
