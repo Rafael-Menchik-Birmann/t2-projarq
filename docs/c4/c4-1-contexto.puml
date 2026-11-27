@@ -1,0 +1,18 @@
+@startuml c4-1-contexto
+!include <C4/C4_Context>
+
+title Diagrama de Contexto - Sistema de Gestão de Planos de Voo
+
+Person(usuario, "Usuário", "Elabora, valida, aprova, consulta, abandona e cancela planos de voo. Consulta e cadastra rede aérea e frota; consulta ocupação.")
+
+System(sistema, "Sistema de Gestão de Planos de Voo", "Backend que gerencia planos de voo e controla a ocupação de altitudes nas aerovias e de vagas nos aeroportos.")
+
+Rel(usuario, sistema, "Usa as operações do sistema", "API REST (HTTP/JSON)")
+
+note right of sistema
+  Não há sistemas externos: a malha aérea,
+  a frota e os pilotos são mantidos pelo
+  próprio sistema. O cálculo de rotas
+  NÃO é responsabilidade do sistema.
+end note
+@enduml

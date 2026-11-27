@@ -1,0 +1,289 @@
+### =====================================================================================
+### Roteiro de demonstração — Sistema de Gestão de Planos de Voo
+### Formato .http: abre no IntelliJ (HTTP Client) e no VS Code (extensão REST Client).
+### Também pode ser reproduzido pelo Swagger UI (http://localhost:8080/swagger-ui.html) ou curl.
+###
+### Pressupõe o banco recém-carregado (docker compose down -v && docker compose up --build):
+### os planos novos recebem ids a partir de 13, na ordem em que são criados abaixo.
+### DATA DE REFERÊNCIA: 2027-01-15
+### =====================================================================================
+
+@base = http://localhost:8080/api
+@d = 2027-01-15
+
+### ------------------------------------------------------------------ 0. Dados iniciais
+GET {{base}}/aerovias
+
+###
+GET {{base}}/aeronaves
+
+###
+# Panorama da data de referência: 7 de 8 aerovias com ocupação (≥ 60%)
+GET {{base}}/ocupacao?data={{d}}
+
+###
+GET {{base}}/planos?situacao=APROVADO
+
+### ------------------------------------------------------------------ 1. Consultar disponibilidade (UC15, UC16)
+# R2 entre 08:00 e 10:00: 30.000 pés ocupada pelo plano 1
+GET {{base}}/ocupacao/aerovias/R2/altitudes-disponiveis?inicio={{d}}T08:00:00&fim={{d}}T10:00:00
+
+###
+# FLN entre 12:00 e 15:00: vaga 1 ocupada pelo plano 6
+GET {{base}}/ocupacao/aeroportos/FLN/vagas-disponiveis?inicio={{d}}T12:00:00&fim={{d}}T15:00:00
+
+### ------------------------------------------------------------------ 2. Ciclo completo de um plano (plano 13)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 1, "aeronave": "PR-GOA", "origem": "POA", "destino": "CWB", "partidaPrevista": "{{d}}T20:00:00" }
+
+###
+# Trecho 1: POA ─R1─> FLN, sobrevoo. A chegada (20:26) é calculada pelo sistema.
+POST {{base}}/planos/13/trechos
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T20:00:00", "aoChegar": { "tipo": "SOBREVOO" } }
+
+###
+# Trecho 2: FLN ─R4─> CWB, entrada = chegada do trecho 1 (20:26), pouso na vaga 7 por 30 min
+POST {{base}}/planos/13/trechos
+Content-Type: application/json
+
+{ "aerovia": "R4", "altitudePes": 30000, "entradaPrevista": "{{d}}T20:26:00", "aoChegar": { "tipo": "POUSO", "vaga": 7, "permanenciaMin": 30 } }
+
+###
+# Validar: valido = true; mostra os slots que seriam reservados
+GET {{base}}/planos/13/validacao
+
+###
+# Validar NÃO reserva: 30.000 pés continua livre na R1 às 20h
+GET {{base}}/ocupacao/aerovias/R1/altitudes-disponiveis?inicio={{d}}T20:00:00&fim={{d}}T20:30:00
+
+###
+# Aprovar: 4 reservas (R1 20h, R4 20h, CWB#7 20h e 21h)
+POST {{base}}/planos/13/aprovacao
+
+###
+# Agora 30.000 pés está ocupada na R1 às 20h
+GET {{base}}/ocupacao/aerovias/R1/altitudes-disponiveis?inicio={{d}}T20:00:00&fim={{d}}T20:30:00
+
+###
+# Somente planos em edição podem ser modificados → 409
+DELETE {{base}}/planos/13/trechos/2
+
+### ------------------------------------------------------------------ 3. Falhas de validação
+# 3a. Percurso inconsistente + horário incompatível (plano 14)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 2, "aeronave": "PR-AZU", "origem": "POA", "destino": "GRU", "partidaPrevista": "{{d}}T21:00:00" }
+
+###
+POST {{base}}/planos/14/trechos
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T21:00:00", "aoChegar": { "tipo": "SOBREVOO" } }
+
+###
+# R1 chega a FLN mas R6 parte de CWB; e 21:10 ≠ chegada calculada 21:27
+POST {{base}}/planos/14/trechos
+Content-Type: application/json
+
+{ "aerovia": "R6", "altitudePes": 30000, "entradaPrevista": "{{d}}T21:10:00", "aoChegar": { "tipo": "POUSO", "vaga": 1, "permanenciaMin": 30 } }
+
+###
+# PERCURSO_DESCONTINUO, HORARIO_INCOMPATIVEL
+GET {{base}}/planos/14/validacao
+
+###
+# Aprovação recusada (422), plano continua EM_EDICAO, nenhuma reserva
+POST {{base}}/planos/14/aprovacao
+
+###
+# 3b. Restrição da aeronave: particular a 30.000 pés (plano 15)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 3, "aeronave": "PP-JET", "origem": "POA", "destino": "FLN", "partidaPrevista": "{{d}}T21:00:00" }
+
+###
+POST {{base}}/planos/15/trechos
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T21:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 3, "permanenciaMin": 30 } }
+
+###
+GET {{base}}/planos/15/validacao
+
+###
+# 3c. Restrição da aeronave: cargueiro fora de 00:00–06:00 (plano 16)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 3, "aeronave": "PR-LTM", "origem": "POA", "destino": "FLN", "partidaPrevista": "{{d}}T08:00:00" }
+
+###
+POST {{base}}/planos/16/trechos
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T08:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 3, "permanenciaMin": 30 } }
+
+###
+GET {{base}}/planos/16/validacao
+
+###
+# 3d. Autonomia insuficiente: PT-LEV (limite 765 km) direto pela R2 (865 km) (plano 17)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 4, "aeronave": "PT-LEV", "origem": "POA", "destino": "GRU", "partidaPrevista": "{{d}}T21:00:00" }
+
+###
+POST {{base}}/planos/17/trechos
+Content-Type: application/json
+
+{ "aerovia": "R2", "altitudePes": 26000, "entradaPrevista": "{{d}}T21:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 30, "permanenciaMin": 30 } }
+
+###
+GET {{base}}/planos/17/validacao
+
+###
+# Correção: rota com pouso (reabastecimento) em FLN: POA─R1─FLN(pouso)─R4─CWB(sobrevoo)─R6─GRU
+PUT {{base}}/planos/17/trechos/1
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 26000, "entradaPrevista": "{{d}}T21:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 3, "permanenciaMin": 30 } }
+
+###
+POST {{base}}/planos/17/trechos
+Content-Type: application/json
+
+{ "aerovia": "R4", "altitudePes": 26000, "entradaPrevista": "{{d}}T22:07:00", "aoChegar": { "tipo": "SOBREVOO" } }
+
+###
+POST {{base}}/planos/17/trechos
+Content-Type: application/json
+
+{ "aerovia": "R6", "altitudePes": 26000, "entradaPrevista": "{{d}}T22:32:00", "aoChegar": { "tipo": "POUSO", "vaga": 30, "permanenciaMin": 30 } }
+
+###
+# Agora válido (363 km até o pouso; 605 km depois)
+GET {{base}}/planos/17/validacao
+
+###
+# 3e. Conflito na aerovia: R2/30000 às 08:30 (plano 1 ocupa 08h–10h) (plano 18)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 5, "aeronave": "PR-AZU", "origem": "POA", "destino": "GRU", "partidaPrevista": "{{d}}T08:30:00" }
+
+###
+POST {{base}}/planos/18/trechos
+Content-Type: application/json
+
+{ "aerovia": "R2", "altitudePes": 30000, "entradaPrevista": "{{d}}T08:30:00", "aoChegar": { "tipo": "POUSO", "vaga": 50, "permanenciaMin": 30 } }
+
+###
+GET {{base}}/planos/18/validacao
+
+###
+# 3f. Vaga indisponível: FLN vaga 1 às 13h (plano 6 ocupa 12h–15h) (plano 19)
+POST {{base}}/planos
+Content-Type: application/json
+
+{ "pilotoId": 5, "aeronave": "PR-AZU", "origem": "POA", "destino": "FLN", "partidaPrevista": "{{d}}T13:00:00" }
+
+###
+POST {{base}}/planos/19/trechos
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 31000, "entradaPrevista": "{{d}}T13:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 1, "permanenciaMin": 30 } }
+
+###
+GET {{base}}/planos/19/validacao
+
+### ------------------------------------------------------------------ 4. Aprovação considera o momento; sem reservas parciais
+# Planos 11 e 12 (dados iniciais) são ambos válidos agora...
+GET {{base}}/planos/11/validacao
+
+###
+GET {{base}}/planos/12/validacao
+
+###
+# ...aprova-se o 11 (reserva R5/31000 no slot 19h e FLN#5)
+POST {{base}}/planos/11/aprovacao
+
+###
+# ...o 12 deixa de ser aprovável: 422 ALTITUDE_INDISPONIVEL, continua EM_EDICAO
+POST {{base}}/planos/12/aprovacao
+
+###
+# A vaga 6 de FLN (pretendida pelo 12) continua livre: nenhuma reserva parcial
+GET {{base}}/ocupacao/aeroportos/FLN/vagas-disponiveis?inicio={{d}}T19:58:00&fim={{d}}T20:28:00
+
+### ------------------------------------------------------------------ 5. Cancelamento
+# Plano aprovado futuro: cancela e libera 4 reservas
+POST {{base}}/planos/1/cancelamento
+
+###
+# 30.000 pés volta a ficar livre na R2 entre 08h e 10h
+GET {{base}}/ocupacao/aerovias/R2/altitudes-disponiveis?inicio={{d}}T08:00:00&fim={{d}}T10:00:00
+
+###
+# Plano 8: aprovado com partida em 2026-09-10 (já executado) → 409
+POST {{base}}/planos/8/cancelamento
+
+### ------------------------------------------------------------------ 6. Abandono e consultas por situação
+POST {{base}}/planos/12/abandono
+
+###
+# Plano abandonado não pode ser alterado nem validado → 409
+GET {{base}}/planos/12/validacao
+
+###
+GET {{base}}/planos?situacao=ABANDONADO
+
+###
+GET {{base}}/planos?situacao=CANCELADO
+
+###
+GET {{base}}/planos?situacao=EM_EDICAO
+
+### ------------------------------------------------------------------ 7. Rede aérea e frota
+# Aerovias não são substituídas: id existente → 409
+POST {{base}}/aerovias
+Content-Type: application/json
+
+{ "id": "R1", "origem": "POA", "destino": "GRU", "distanciaKm": 10 }
+
+###
+# Nem alteradas → 405
+PUT {{base}}/aerovias/R1
+Content-Type: application/json
+
+{ "distanciaKm": 10 }
+
+###
+POST {{base}}/aeroportos
+Content-Type: application/json
+
+{ "codigo": "SDU", "nome": "Aeroporto Santos Dumont — Rio de Janeiro", "quantidadeVagas": 20 }
+
+###
+POST {{base}}/aerovias
+Content-Type: application/json
+
+{ "id": "R9", "origem": "GRU", "destino": "SDU", "distanciaKm": 340 }
+
+###
+POST {{base}}/aeronaves
+Content-Type: application/json
+
+{ "categoria": "PASSAGEIROS", "prefixo": "PR-XMS", "velocidadeCruzeiroKmh": 830, "autonomiaKm": 5000, "companhiaAerea": "LATAM", "capacidadePassageiros": 174 }
+
+###
+POST {{base}}/pilotos
+Content-Type: application/json
+
+{ "nome": "Gabriela Nunes" }

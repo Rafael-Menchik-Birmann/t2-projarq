@@ -1,0 +1,46 @@
+@startuml sequencia-aprovacao
+title Aprovação integral de um plano (UC18) — uma única transação
+autonumber
+actor Usuario
+participant PlanoController
+participant ServicoAprovacao <<@Transactional>>
+participant RepositorioPlanos
+participant ValidadorDePlano
+participant ControleDeOcupacao
+participant RepositorioReservas
+database PostgreSQL
+
+Usuario -> PlanoController : POST /api/planos/{id}/aprovacao
+PlanoController -> ServicoAprovacao : aprovar(id)
+activate ServicoAprovacao
+ServicoAprovacao -> RepositorioPlanos : porIdParaAlteracao(id)
+RepositorioPlanos -> PostgreSQL : SELECT ... FOR UPDATE
+ServicoAprovacao -> ServicoAprovacao : plano.exigirEmEdicao()
+ServicoAprovacao -> ValidadorDePlano : validar(plano, agora)
+ValidadorDePlano -> ControleDeOcupacao : conflitos(plano)
+ControleDeOcupacao -> RepositorioReservas : reservas nos slots necessários
+ValidadorDePlano --> ServicoAprovacao : ResultadoValidacao
+
+alt alguma violação
+  ServicoAprovacao --> PlanoController : PlanoInvalidoException
+  note over ServicoAprovacao : ROLLBACK — plano continua EM_EDICAO,\nnenhuma reserva gravada
+  PlanoController --> Usuario : 422 + lista de violações
+else válido
+  ServicoAprovacao -> ControleDeOcupacao : reservar(plano)
+  ControleDeOcupacao -> RepositorioReservas : salvarTodas(reservas)
+  RepositorioReservas -> PostgreSQL : INSERT reserva ... (índices únicos por slot)
+  alt outro plano reservou o mesmo recurso concorrentemente
+    PostgreSQL --> RepositorioReservas : violação de unicidade
+    ServicoAprovacao --> PlanoController : ConflitoDeReservaException
+    note over ServicoAprovacao : ROLLBACK — nenhuma reserva da tentativa permanece
+    PlanoController --> Usuario : 409
+  else reservas gravadas
+    ServicoAprovacao -> ServicoAprovacao : plano.aprovar()
+    ServicoAprovacao -> RepositorioPlanos : salvar(plano)
+    note over ServicoAprovacao : COMMIT — reservas + situação APROVADO juntas
+    ServicoAprovacao --> PlanoController : AprovacaoDTO
+    PlanoController --> Usuario : 200
+  end
+end
+deactivate ServicoAprovacao
+@enduml

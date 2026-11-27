@@ -1,0 +1,69 @@
+@startuml casos-de-uso
+title Casos de uso — Sistema de Gestão de Planos de Voo
+left to right direction
+skinparam packageStyle rectangle
+actor Usuario as U
+
+rectangle "Sistema de Gestão de Planos de Voo" {
+  package "Rede aérea (malha inicial já carregada)" {
+    usecase "UC01/02 Consultar/cadastrar aeroportos" as UC01
+    usecase "UC03/04 Consultar/cadastrar aerovias" as UC03
+  }
+  package "Frota e pilotos" {
+    usecase "UC05 Consultar/cadastrar pilotos" as UC05
+    usecase "UC06 Consultar/cadastrar aeronaves" as UC06
+  }
+  package "Elaboração do plano" {
+    usecase "UC07 Criar plano de voo" as UC07
+    usecase "UC08 Alterar dados do plano" as UC08
+    usecase "UC09 Incluir trecho" as UC09
+    usecase "UC10/11 Alterar ou remover trecho" as UC10
+    usecase "UC12 Abandonar plano em edição" as UC12
+    usecase "UC13/14 Consultar planos (id, situação)" as UC13
+  }
+  package "Ocupação" {
+    usecase "UC15 Consultar altitudes disponíveis" as UC15
+    usecase "UC16 Consultar vagas disponíveis" as UC16
+    usecase "UC17 Validar plano" as UC17
+    usecase "UC18 Aprovar plano" as UC18
+    usecase "UC19 Cancelar plano aprovado futuro" as UC19
+    usecase "Validar percurso e horários" as V1
+    usecase "Validar aeronave e autonomia" as V2
+    usecase "Verificar disponibilidade" as V3
+    usecase "Reservar recursos" as R1
+    usecase "Liberar reservas" as R2
+  }
+  package "Sistema" {
+    usecase "UC21 Carregar dados iniciais" as UC21
+  }
+}
+
+U --> UC01
+U --> UC03
+U --> UC05
+U --> UC06
+U --> UC07
+U --> UC08
+U --> UC09
+U --> UC10
+U --> UC12
+U --> UC13
+U --> UC15
+U --> UC16
+U --> UC17
+U --> UC18
+U --> UC19
+
+UC17 ..> V1 : <<include>>
+UC17 ..> V2 : <<include>>
+UC17 ..> V3 : <<include>>
+UC18 ..> UC17 : <<include>>
+UC18 ..> R1 : <<include>>
+UC19 ..> R2 : <<include>>
+
+note bottom of UC09
+  O usuário informa a entrada prevista de cada trecho;
+  o sistema calcula a chegada e a validação aponta
+  entradas incompatíveis (não há recálculo automático).
+end note
+@enduml

@@ -1,0 +1,148 @@
+@startuml modelo-dominio-complemento
+title Modelo de domínio — complemento: regras de operação, validação e portas de persistência
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package frota {
+  abstract class Aeronave {
+    prefixo : String
+    velocidadeCruzeiroKmh : double
+    autonomiaKm : double
+    +tempoDeVoo(distanciaKm) : Duration
+    +limiteSemReabastecerKm() : double
+    +verificarOperacao(altitude, uso) : List<String>
+    {abstract} +categoria() : String
+    {abstract} +regrasDeOperacao() : List<RegraOperacao>
+  }
+  class AeronaveParticular
+  abstract class AeronaveComercial
+  class AeronavePassageiros
+  class AeronaveCarga
+  Aeronave <|-- AeronaveParticular
+  Aeronave <|-- AeronaveComercial
+  AeronaveComercial <|-- AeronavePassageiros
+  AeronaveComercial <|-- AeronaveCarga
+
+  package regras {
+    interface RegraOperacao <<strategy>> {
+      +verificar(altitude : Altitude, uso : IntervaloDeTempo) : Optional<String>
+      +descricao() : String
+    }
+    class RegraAltitudesPermitidas <<record>> {
+      permitidas : List<Altitude>
+    }
+    class RegraAltitudeMinima <<record>> {
+      minima : Altitude
+    }
+    class RegraJanelaHoraria <<record>> {
+      abertura : LocalTime
+      fechamento : LocalTime
+    }
+    RegraOperacao <|.. RegraAltitudesPermitidas
+    RegraOperacao <|.. RegraAltitudeMinima
+    RegraOperacao <|.. RegraJanelaHoraria
+  }
+
+  AeronaveParticular ..> RegraAltitudesPermitidas : 25, 26, 27 mil pés
+  AeronavePassageiros ..> RegraAltitudeMinima : ≥ 28 mil pés
+  AeronaveCarga ..> RegraJanelaHoraria : 00:00 ≤ uso < 06:00
+
+  interface RepositorioFrota <<porta>>
+}
+
+package validacao {
+  class ValidadorDePlano <<serviço de domínio>> {
+    +validar(plano : PlanoDeVoo, agora : LocalDateTime) : ResultadoValidacao
+    ~validarPercursoEHorarios(...)
+    ~validarAeronaveEAutonomia(...)
+    ~verificarDisponibilidade(...)
+  }
+  class ResultadoValidacao <<record>> {
+    planoId : Long
+    +valido() : boolean
+    +violou(codigo) : boolean
+  }
+  class Violacao <<record>> {
+    categoria : Categoria
+    codigo : String
+    trecho : Integer
+    mensagem : String
+  }
+  enum Categoria {
+    PERCURSO
+    HORARIOS
+    AERONAVE
+    AUTONOMIA
+    DISPONIBILIDADE
+  }
+  ResultadoValidacao *-- "0..*" Violacao
+  Violacao --> Categoria
+}
+
+package ocupacao {
+  class ControleDeOcupacao <<serviço de domínio>> {
+    +altitudesDisponiveis(aerovia, intervalo) : List<Altitude>
+    +vagasDisponiveis(aeroporto, intervalo) : List<Vaga>
+    +necessidadesDe(plano) : NecessidadesDeRecursos
+    +conflitos(plano) : List<Conflito>
+    +estaDisponivel(plano) : boolean
+    +reservar(plano) : List<Reserva>
+    +liberar(plano) : int
+  }
+  class NecessidadesDeRecursos <<record>>
+  class UsoDeAltitude <<record>> {
+    trecho : int
+    aerovia : Aerovia
+    altitude : Altitude
+    slots : List<SlotHorario>
+  }
+  class UsoDeVaga <<record>> {
+    trecho : int
+    vaga : Vaga
+    slots : List<SlotHorario>
+  }
+  class Conflito <<record>> {
+    trecho : int
+    tipo : TipoRecurso
+    recurso : String
+    slotsOcupados : List<SlotHorario>
+    planosConflitantes : Set<Long>
+  }
+  interface RepositorioReservas <<porta>> {
+    +reservasDaAerovia(aerovia, slots)
+    +reservasDeVagasDoAeroporto(aeroporto, slots)
+    +reservasEntre(inicio, fim)
+    +reservasDoPlano(planoId)
+    +salvarTodas(reservas)
+    +removerDoPlano(planoId) : int
+  }
+  NecessidadesDeRecursos *-- "0..*" UsoDeAltitude
+  NecessidadesDeRecursos *-- "0..*" UsoDeVaga
+  ControleDeOcupacao ..> NecessidadesDeRecursos : calcula
+  ControleDeOcupacao ..> Conflito : detecta
+  ControleDeOcupacao --> RepositorioReservas
+}
+
+package planos {
+  interface RepositorioPlanos <<porta>> {
+    +porId(id)
+    +porIdParaAlteracao(id)
+    +porSituacao(situacao)
+    +salvar(plano)
+  }
+}
+package rede {
+  interface RepositorioRede <<porta>>
+}
+
+ValidadorDePlano --> ControleDeOcupacao : verifica disponibilidade
+ValidadorDePlano ..> Aeronave : regras e autonomia
+ValidadorDePlano ..> ResultadoValidacao : produz
+
+note bottom of RepositorioReservas
+  As portas (<<porta>>) são interfaces do domínio.
+  As implementações ficam na camada de persistência
+  (RepositorioXxxJpa, sobre Spring Data JPA).
+end note
+@enduml

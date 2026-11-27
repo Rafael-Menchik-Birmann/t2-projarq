@@ -1,0 +1,47 @@
+app:
+  # Data de referência dos dados iniciais (planos aprovados e reservas).
+  # Usada pela carga inicial (Flyway) — alterar SOMENTE antes da primeira inicialização do banco.
+  data-referencia: ${DATA_REFERENCIA:2027-01-15}
+  relogio:
+    zona: America/Sao_Paulo
+    # Opcional: fixa o "agora" da aplicação (ex.: 2027-01-15T12:00:00) para testes/simulações.
+    agora: ${AGORA:}
+
+spring:
+  application:
+    name: planos-de-voo
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/planosdevoo}
+    username: ${DB_USER:planos}
+    password: ${DB_PASSWORD:planos}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # o esquema é criado pelas migrações Flyway
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    placeholders:
+      data_referencia: ${app.data-referencia}
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    default-property-inclusion: always
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  level:
+    org.hibernate.orm.deprecation: error

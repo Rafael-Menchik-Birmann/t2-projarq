@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: planosdevoo-db
+    environment:
+      POSTGRES_DB: planosdevoo
+      POSTGRES_USER: planos
+      POSTGRES_PASSWORD: planos
+    ports:
+      - "5432:5432"
+    volumes:
+      - dados-planosdevoo:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U planos -d planosdevoo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    container_name: planosdevoo-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/planosdevoo
+      DB_USER: planos
+      DB_PASSWORD: planos
+      DATA_REFERENCIA: "2027-01-15"
+      # AGORA: "2027-01-15T12:00:00"   # opcional: fixa o "agora" da aplicação
+    ports:
+      - "8080:8080"
+
+volumes:
+  dados-planosdevoo:

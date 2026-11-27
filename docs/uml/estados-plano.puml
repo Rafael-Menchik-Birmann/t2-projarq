@@ -1,0 +1,24 @@
+@startuml estados-plano
+title Ciclo de vida do plano de voo (SituacaoPlano)
+hide empty description
+
+[*] --> EM_EDICAO : criar
+
+EM_EDICAO --> EM_EDICAO : alterar dados / incluir, alterar, remover trecho\n(não reserva recursos)
+EM_EDICAO --> EM_EDICAO : validar\n(não altera estado nem reserva)
+EM_EDICAO --> EM_EDICAO : aprovar [alguma regra violada\nou recurso indisponível]\n/ nenhuma reserva permanece
+EM_EDICAO --> APROVADO : aprovar [todas as regras satisfeitas]\n/ reserva TODOS os recursos (transação única)
+EM_EDICAO --> ABANDONADO : abandonar\n(nada a liberar)
+
+APROVADO --> CANCELADO : cancelar [partida > agora]\n/ libera todas as reservas
+APROVADO --> APROVADO : cancelar [partida ≤ agora]\n/ recusado: voo já executado
+
+ABANDONADO --> [*]
+CANCELADO --> [*]
+
+note right of APROVADO
+  Aprovado, cancelado e abandonado preservam
+  as informações e não podem ser modificados.
+  Todos continuam consultáveis.
+end note
+@enduml

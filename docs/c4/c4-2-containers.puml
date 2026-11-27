@@ -1,0 +1,15 @@
+@startuml c4-2-containers
+!include <C4/C4_Container>
+
+title Diagrama de Contêineres - Sistema de Gestão de Planos de Voo
+
+Person(usuario, "Usuário", "Elabora, valida, aprova, consulta, abandona e cancela planos de voo.")
+
+System_Boundary(sistema, "Sistema de Gestão de Planos de Voo") {
+    Container(backend, "Backend", "Java 21, Spring Boot 3.5", "Expõe a API REST (documentada em OpenAPI / Swagger UI), aplica as regras de negócio, valida e aprova planos e efetiva reservas. Executa as migrações Flyway (esquema + carga inicial) na primeira inicialização.")
+    ContainerDb(banco, "Banco de dados", "PostgreSQL 16", "Rede aérea, pilotos, aeronaves, planos de voo e reservas. Índices únicos garantem a exclusividade de altitudes e vagas por slot; gatilho impede alterar/excluir aerovias.")
+}
+
+Rel(usuario, backend, "Usa as operações", "HTTP/JSON (REST)")
+Rel(backend, banco, "Lê e grava", "JDBC / JPA (Hibernate)")
+@enduml
