@@ -3,6 +3,7 @@ package br.com.planosdevoo.gestao;
 import br.com.planosdevoo.gestao.domain.model.comum.CadastroIndisponivelException;
 import br.com.planosdevoo.gestao.domain.model.comum.ConflitoDeReservaException;
 import br.com.planosdevoo.gestao.domain.model.eventos.AprovacaoEfetivada;
+import br.com.planosdevoo.gestao.domain.model.eventos.SituacaoDePublicacao;
 import br.com.planosdevoo.gestao.domain.model.frota.Aeronave;
 import br.com.planosdevoo.gestao.domain.model.frota.AeronaveCarga;
 import br.com.planosdevoo.gestao.domain.model.frota.AeronaveParticular;
@@ -38,12 +39,14 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -309,12 +312,26 @@ public class Cenario {
 
     public static class PublicadorEmMemoria implements PublicadorDeAprovacoes {
         public final List<AprovacaoEfetivada> registrados = new ArrayList<>();
+        public final Map<UUID, Integer> reenvios = new HashMap<>();
 
         @Override
         public void registrar(AprovacaoEfetivada evento) {
             if (registrados.stream().noneMatch(e -> e.eventoId().equals(evento.eventoId()))) {
                 registrados.add(evento);
             }
+        }
+
+        @Override
+        public void solicitarReenvio(AprovacaoEfetivada evento) {
+            registrar(evento);
+            reenvios.merge(evento.eventoId(), 1, Integer::sum);
+        }
+
+        @Override
+        public List<SituacaoDePublicacao> situacoes() {
+            return registrados.stream().map(e -> new SituacaoDePublicacao(e.eventoId(), e.planoId(),
+                    SituacaoDePublicacao.Estado.PENDENTE, 0, null, e.aprovadoEm(), null,
+                    reenvios.getOrDefault(e.eventoId(), 0))).toList();
         }
     }
 

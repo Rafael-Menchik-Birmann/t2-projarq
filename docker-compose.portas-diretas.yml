@@ -8,3 +8,6 @@ services:
   cadastro-rede:
     ports:
       - "8082:8082"
+  registro-aprovacoes:
+    ports:
+      - "8083:8083"

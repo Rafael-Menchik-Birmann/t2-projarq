@@ -6,6 +6,7 @@ import br.com.planosdevoo.gestao.domain.ports.in.usecases.impl.ServicoAprovacao;
 import br.com.planosdevoo.gestao.domain.ports.in.usecases.impl.ServicoFrota;
 import br.com.planosdevoo.gestao.domain.ports.in.usecases.impl.ServicoOcupacao;
 import br.com.planosdevoo.gestao.domain.ports.in.usecases.impl.ServicoPlanos;
+import br.com.planosdevoo.gestao.domain.ports.in.usecases.impl.ServicoPublicacaoDeAprovacoes;
 import br.com.planosdevoo.gestao.domain.ports.out.repositories.CadastroDaRede;
 import br.com.planosdevoo.gestao.domain.ports.out.repositories.PublicadorDeAprovacoes;
 import br.com.planosdevoo.gestao.domain.ports.out.repositories.RepositorioFrota;
@@ -57,5 +58,12 @@ public class CasosDeUsoConfig {
                                              ControleDeOcupacao controleDeOcupacao, PublicadorDeAprovacoes publicador,
                                              UnidadeDeTrabalho unidadeDeTrabalho, Clock relogio) {
         return new ServicoAprovacao(planos, validador, controleDeOcupacao, publicador, unidadeDeTrabalho, relogio);
+    }
+
+    @Bean
+    public ServicoPublicacaoDeAprovacoes servicoPublicacaoDeAprovacoes(RepositorioPlanos planos,
+                                                                       PublicadorDeAprovacoes publicador,
+                                                                       UnidadeDeTrabalho unidadeDeTrabalho) {
+        return new ServicoPublicacaoDeAprovacoes(planos, publicador, unidadeDeTrabalho);
     }
 }

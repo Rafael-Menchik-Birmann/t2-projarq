@@ -1,0 +1,40 @@
+@startuml c4-3-componentes-registro-cadastro
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+
+title C4 nível 3 — Componentes do registro-aprovacoes e do cadastro-rede
+
+Container_Ext(gateway, "API Gateway", "Spring Cloud Gateway")
+ContainerQueue_Ext(rabbit, "RabbitMQ", "fila registro.aprovacoes / DLQ")
+ContainerDb_Ext(dbR, "Banco do registro", "PostgreSQL")
+ContainerDb_Ext(dbC, "Banco do cadastro", "PostgreSQL")
+Container_Ext(gestao, "gestao-planos", "cliente HTTP do cadastro")
+
+Container_Boundary(registro, "registro-aprovacoes") {
+    Component(cons, "ConsumidorDeAprovacoes + TradutorDaMensagem", "@RabbitListener (ack AUTO, retry → DLQ)", "Lê o contrato v1; fora do contrato → DLQ; ack só depois de gravar")
+    Component(rrest, "RegistroController", "Spring MVC", "GET /api/registros, GET /api/registros/{planoId}")
+    Component(ruc, "ServicoRegistro", "domínio (Java puro)", "RegistrarAprovacaoUseCase (idempotente), ConsultarRegistrosUseCase")
+    Component(rrepo, "RepositorioRegistrosJpa", "Spring Data JPA", "únicos por evento_id e plano_id → duplicata concorrente = JA_REGISTRADO")
+    Component(topo, "TopologiaRabbitConfig", "RabbitAdmin", "declara exchange, fila durável com DLX, DLQ e ligações")
+}
+
+Container_Boundary(cadastro, "cadastro-rede") {
+    Component(crest, "AeroportoController, AeroviaController", "Spring MVC", "consultas, filtros origem/destino, vagas, cadastro")
+    Component(cuc, "ServicoRede", "domínio (Java puro)", "regras do cadastro (códigos únicos, aerovia orientada e imutável)")
+    Component(crepo, "Repositórios JPA", "Spring Data JPA", "")
+}
+
+Rel(rabbit, cons, "entrega mensagens", "AMQP")
+Rel(cons, ruc, "registrar(comando)")
+Rel(gateway, rrest, "HTTP")
+Rel(rrest, ruc, "consultar")
+Rel(ruc, rrepo, "porta RepositorioRegistros")
+Rel(rrepo, dbR, "JDBC")
+Rel(topo, rabbit, "declara topologia", "AMQP")
+
+Rel(gateway, crest, "HTTP")
+Rel(gestao, crest, "HTTP (nome lógico cadastro-rede)")
+Rel(crest, cuc, "casos de uso")
+Rel(cuc, crepo, "portas de saída")
+Rel(crepo, dbC, "JDBC")
+@enduml

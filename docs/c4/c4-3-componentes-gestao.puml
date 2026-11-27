@@ -1,0 +1,43 @@
+@startuml c4-3-componentes-gestao
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+
+title C4 nível 3 — Componentes da gestao-planos (arquitetura hexagonal)
+
+Container_Ext(gateway, "API Gateway", "Spring Cloud Gateway")
+Container_Ext(cadastro, "cadastro-rede", "HTTP")
+ContainerQueue_Ext(rabbit, "RabbitMQ", "exchange planos.aprovacoes")
+ContainerDb_Ext(db, "Banco da gestão", "PostgreSQL")
+
+Container_Boundary(gestao, "gestao-planos") {
+    Boundary(entrada, "infra/adapters/in") {
+        Component(rest, "Controllers REST + DTOs + mappers", "Spring MVC", "FrotaController, PlanoController, OcupacaoController, OperacaoController; HTTP Basic (Spring Security); erros RFC 7807")
+        Component(ini, "ComunicacaoDasAprovacoesNaInicializacao", "ApplicationRunner", "Na inicialização, garante a comunicação de todos os planos já aprovados")
+    }
+    Boundary(dominio, "domain (Java puro)") {
+        Component(uc, "Ports In — casos de uso", "interfaces + Commands + Servico*", "ServicoFrota, ServicoPlanos, ServicoOcupacao, ServicoAprovacao, ServicoPublicacaoDeAprovacoes")
+        Component(model, "Model", "entidades, VOs, serviços de domínio", "PlanoDeVoo, Trecho, Aeronave (Strategy de regras), ValidadorDePlano, ControleDeOcupacao, AprovacaoEfetivada, DadosDaAerovia/DadosDoAeroporto/VagaRef")
+        Component(out, "Ports Out", "interfaces", "RepositorioPlanos, RepositorioReservas, RepositorioFrota, CadastroDaRede, PublicadorDeAprovacoes, UnidadeDeTrabalho")
+    }
+    Boundary(saida, "infra/adapters/out") {
+        Component(jpa, "Persistência", "Spring Data JPA", "Entidades JPA próprias + mappers; UnidadeDeTrabalhoSpring (TransactionTemplate)")
+        Component(http, "CadastroDaRedeHttp", "RestClient @LoadBalanced", "404 → vazio; timeout/5xx/sem instância → CadastroIndisponivel (503)")
+        Component(outbox, "PublicadorDeAprovacoesOutbox", "JPA nativo", "Grava a mensagem v1 em outbox_aprovacao na transação da aprovação (ON CONFLICT DO NOTHING)")
+        Component(relay, "RetransmissorDoOutbox", "@Scheduled + RabbitTemplate", "Publica PENDENTES; PUBLICADA só com confirm ack e sem return; falha → retentativa com espera crescente")
+    }
+}
+
+Rel(gateway, rest, "HTTP")
+Rel(rest, uc, "chama interfaces *UseCase")
+Rel(ini, uc, "PublicarAprovacoesExistentesUseCase")
+Rel(uc, model, "orquestra")
+Rel(uc, out, "usa portas")
+Rel_U(jpa, out, "implementa")
+Rel_U(http, out, "implementa CadastroDaRede")
+Rel_U(outbox, out, "implementa PublicadorDeAprovacoes")
+Rel(jpa, db, "JDBC")
+Rel(outbox, db, "INSERT outbox_aprovacao")
+Rel(relay, db, "SELECT … FOR UPDATE SKIP LOCKED / UPDATE")
+Rel(relay, rabbit, "AMQP publish (persistente)")
+Rel(http, cadastro, "HTTP/JSON")
+@enduml

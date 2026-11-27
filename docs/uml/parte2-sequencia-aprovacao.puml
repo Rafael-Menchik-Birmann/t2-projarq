@@ -1,0 +1,54 @@
+@startuml parte2-sequencia-aprovacao
+autonumber
+title Aprovação com outbox transacional e registro assíncrono (consistência eventual)
+
+actor Usuário as U
+participant "API Gateway" as G
+participant "gestao-planos\nServicoAprovacao" as A
+participant "cadastro-rede" as C
+database "Banco da gestão" as DG
+participant "RetransmissorDoOutbox" as R
+queue "RabbitMQ" as Q
+participant "registro-aprovacoes\nConsumidor" as RC
+database "Banco do registro" as DR
+
+U -> G : POST /api/planos/{id}/aprovacao (HTTP Basic)
+G -> A : lb://gestao-planos
+group UnidadeDeTrabalho (uma transação local)
+  A -> DG : SELECT plano FOR UPDATE
+  A -> A : exigirCriador / exigirEmEdicao
+  A -> C : GET aeroportos, vagas, aerovias (timeout 3 s)
+  alt cadastro indisponível
+    C --> A : timeout / 5xx
+    A --> U : 503 (nada gravado)
+  end
+  A -> A : ValidadorDePlano (rede, percurso, horários, aeronave, ocupação)
+  A -> DG : INSERT reservas (índices únicos)
+  A -> DG : UPDATE plano SET situacao = APROVADO
+  A -> DG : INSERT outbox_aprovacao (PENDENTE, payload v1)
+end
+A --> U : 200 APROVADO (registro ainda pode não existir)
+
+loop a cada 2 s
+  R -> DG : SELECT PENDENTES FOR UPDATE SKIP LOCKED
+  R -> Q : publish (persistente, mandatory, correlation = eventoId)
+  alt confirm ack e sem return
+    Q --> R : ack
+    R -> DG : estado = PUBLICADA
+  else broker fora / nack / timeout / sem fila
+    R -> DG : tentativas++, ultimo_erro, próxima tentativa (2..15 s)
+  end
+end
+
+Q -> RC : entrega (fila durável registro.aprovacoes)
+RC -> DR : já existe evento/plano?
+alt novo
+  RC -> DR : INSERT registro_aprovacao (cópia integral)
+else repetido (reenvio/reentrega)
+  RC -> RC : ignora (idempotente)
+end
+RC --> Q : ack (somente após gravar)
+note right of RC
+  Falha ao gravar → sem ack → retry 1..10 s (5x) → DLQ
+end note
+@enduml

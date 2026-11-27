@@ -1,18 +1,14 @@
 @startuml c4-1-contexto
 !include <C4/C4_Context>
+LAYOUT_WITH_LEGEND()
 
-title Diagrama de Contexto - Sistema de Gestão de Planos de Voo
+title C4 nível 1 — Contexto (Parte 2: microsserviços)
 
-Person(usuario, "Usuário", "Elabora, valida, aprova, consulta, abandona e cancela planos de voo. Consulta e cadastra rede aérea e frota; consulta ocupação.")
+Person(usuario, "Usuário autenticado", "Elabora, valida, aprova, abandona e cancela os próprios planos de voo; consulta disponibilidade e registros.")
+Person_Ext(operador, "Cliente HTTP independente", "Qualquer sistema/ferramenta que cadastra ou consulta aeroportos e aerovias (ex.: curl, Postman).")
 
-System(sistema, "Sistema de Gestão de Planos de Voo", "Backend que gerencia planos de voo e controla a ocupação de altitudes nas aerovias e de vagas nos aeroportos.")
+System(sistema, "Sistema de Gestão de Planos de Voo", "Gestão de planos e ocupação, cadastro da rede aérea e registro histórico das aprovações — acessados por um único gateway.")
 
-Rel(usuario, sistema, "Usa as operações do sistema", "API REST (HTTP/JSON)")
-
-note right of sistema
-  Não há sistemas externos: a malha aérea,
-  a frota e os pilotos são mantidos pelo
-  próprio sistema. O cálculo de rotas
-  NÃO é responsabilidade do sistema.
-end note
+Rel(usuario, sistema, "Usa", "HTTPS/JSON, HTTP Basic")
+Rel(operador, sistema, "Cadastra e consulta a rede aérea", "HTTP/JSON")
 @enduml

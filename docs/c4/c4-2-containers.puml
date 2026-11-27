@@ -1,15 +1,43 @@
 @startuml c4-2-containers
 !include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
 
-title Diagrama de Contêineres - Sistema de Gestão de Planos de Voo
+title C4 nível 2 — Contêineres (implementação entregue na etapa 4)
 
-Person(usuario, "Usuário", "Elabora, valida, aprova, consulta, abandona e cancela planos de voo.")
+Person(usuario, "Usuário / cliente HTTP", "curl, Swagger UI, REST Client")
 
 System_Boundary(sistema, "Sistema de Gestão de Planos de Voo") {
-    Container(backend, "Backend", "Java 21, Spring Boot 3.5", "Expõe a API REST (documentada em OpenAPI / Swagger UI), aplica as regras de negócio, valida e aprova planos e efetiva reservas. Executa as migrações Flyway (esquema + carga inicial) na primeira inicialização.")
-    ContainerDb(banco, "Banco de dados", "PostgreSQL 16", "Rede aérea, pilotos, aeronaves, planos de voo e reservas. Índices únicos garantem a exclusividade de altitudes e vagas por slot; gatilho impede alterar/excluir aerovias.")
+    Container(gateway, "API Gateway", "Spring Cloud Gateway (WebFlux) :8080", "Ponto único de entrada. Rotas explícitas por caminho para nomes lógicos lb://...; circuit breaker com fallback 503.")
+    Container(eureka, "Servidor de nomes", "Spring Cloud Netflix Eureka :8761", "Catálogo de instâncias; cada aplicação se registra e renova a cada 5 s.")
+
+    Container(gestao, "gestao-planos", "Java 21, Spring Boot 3.5 (hexagonal)", "Pilotos, aeronaves, planos, validação, aprovação, cancelamento, ocupação e reservas; propriedade dos planos (HTTP Basic). Outbox transacional + retransmissor.")
+    ContainerDb(dbGestao, "Banco da gestão", "PostgreSQL 16 (postgres)", "usuario, piloto, aeronave, plano_de_voo, trecho (cópia da aerovia), passagem_aeroporto, reserva, outbox_aprovacao")
+
+    Container(cadastro, "cadastro-rede", "Java 21, Spring Boot 3.5 (hexagonal)", "Aeroportos, vagas cadastradas e aerovias. Carga inicial por Flyway.")
+    ContainerDb(dbCadastro, "Banco do cadastro", "PostgreSQL 16 (postgres-cadastro)", "aeroporto, vaga, aerovia")
+
+    ContainerQueue(rabbit, "Broker de mensagens", "RabbitMQ 3.13", "exchange planos.aprovacoes (topic, durável) → fila registro.aprovacoes (durável, DLX) → DLQ registro.aprovacoes.dlq")
+
+    Container(registro, "registro-aprovacoes", "Java 21, Spring Boot 3.5 (hexagonal)", "Consome as aprovações (ack após gravar, idempotente) e oferece consulta REST do histórico.")
+    ContainerDb(dbRegistro, "Banco do registro", "PostgreSQL 16 (postgres-registro)", "registro_aprovacao (cópia integral da mensagem; únicos por evento e por plano)")
 }
 
-Rel(usuario, backend, "Usa as operações", "HTTP/JSON (REST)")
-Rel(backend, banco, "Lê e grava", "JDBC / JPA (Hibernate)")
+Rel(usuario, gateway, "Requisições", "HTTP/JSON")
+Rel(gateway, gestao, "/api/planos, pilotos, aeronaves, ocupacao, operacao", "HTTP, nome lógico gestao-planos")
+Rel(gateway, cadastro, "/api/aeroportos, /api/aerovias", "HTTP, nome lógico cadastro-rede")
+Rel(gateway, registro, "/api/registros", "HTTP, nome lógico registro-aprovacoes")
+Rel_L(gateway, eureka, "Resolve nomes lógicos", "HTTP")
+
+Rel(gestao, cadastro, "Consulta aeroportos, vagas e aerovias (síncrono, timeouts 2 s / 3 s; 404 ≠ indisponível)", "HTTP/JSON, nome lógico cadastro-rede")
+Rel(gestao, rabbit, "Publica 'plano aprovado' v1 (confirms + mandatory, mensagem persistente)", "AMQP")
+Rel(registro, rabbit, "Consome registro.aprovacoes", "AMQP")
+
+Rel(gestao, dbGestao, "Lê e grava (plano + reservas + outbox na mesma transação)", "JDBC/JPA")
+Rel(cadastro, dbCadastro, "Lê e grava", "JDBC/JPA")
+Rel(registro, dbRegistro, "Lê e grava", "JDBC/JPA")
+
+Rel_U(gestao, eureka, "Registra-se / descobre", "HTTP")
+Rel_U(cadastro, eureka, "Registra-se", "HTTP")
+Rel_U(registro, eureka, "Registra-se", "HTTP")
 @enduml

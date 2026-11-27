@@ -1,4 +1,7 @@
 ### =====================================================================================
+### Roteiro de demonstração da PARTE 1 (histórico). Para a Parte 2 use docs/parte2/roteiro-demonstracao-parte2.http.
+### A partir da etapa 1 as requisições exigem HTTP Basic: acrescente 'Authorization: Basic ana ana123'
+### (planos pares da carga inicial pertencem a bruno / bruno123).
 ### Roteiro de demonstração — Sistema de Gestão de Planos de Voo
 ### Formato .http: abre no IntelliJ (HTTP Client) e no VS Code (extensão REST Client).
 ### Também pode ser reproduzido pelo Swagger UI (http://localhost:8080/swagger-ui.html) ou curl.

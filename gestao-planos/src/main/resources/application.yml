@@ -6,6 +6,15 @@ app:
     url: ${CADASTRO_URL:http://cadastro-rede}
     timeout-conexao: ${CADASTRO_TIMEOUT_CONEXAO:2s}
     timeout-leitura: ${CADASTRO_TIMEOUT_LEITURA:3s}
+  outbox:
+    # retransmissor do outbox transacional (envio das aprovações ao RabbitMQ)
+    retransmissor:
+      habilitado: ${OUTBOX_RETRANSMISSOR:true}
+    intervalo-ms: ${OUTBOX_INTERVALO_MS:2000}
+    lote: 50
+    espera-confirmacao-ms: 5000
+    # na inicialização, garante que todo plano já aprovado tenha sua comunicação no outbox (idempotente)
+    publicar-aprovacoes-existentes: true
   relogio:
     zona: America/Sao_Paulo
     # Opcional: fixa o "agora" da aplicação (ex.: 2027-01-15T12:00:00) para testes/simulações.
@@ -27,6 +36,17 @@ spring:
     locations: classpath:db/migration
     placeholders:
       data_referencia: ${app.data-referencia}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:planos}
+    password: ${RABBITMQ_PASSWORD:planos}
+    connection-timeout: 3s
+    # o produtor distingue tentativa de publicação confirmada: confirms do broker + devolução de mensagens sem rota
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -66,4 +86,5 @@ springdoc:
 
 logging:
   level:
+    br.com.planosdevoo.gestao.infra.adapters.out.mensageria: info
     org.hibernate.orm.deprecation: error

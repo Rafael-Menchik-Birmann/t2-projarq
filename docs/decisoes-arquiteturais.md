@@ -144,7 +144,7 @@ Um mesmo recurso/slot usado duas vezes pelo próprio plano gera uma única reser
 Qualquer falha lança exceção e provoca *rollback*: nenhuma reserva da tentativa permanece e o
 plano continua `EM_EDICAO` (§5.4, §6.5). Regras violadas → **422** com a lista de violações;
 recurso tomado por aprovação concorrente (detectado pelo índice único) → **409**. A
-sequência está em `docs/uml/sequencia-aprovacao.png`.
+sequência está em `docs/parte1/sequencia-aprovacao-parte1.png` (Parte 1) e `docs/uml/parte2-sequencia-aprovacao.png` (Parte 2, com outbox e RabbitMQ).
 
 **Alternativas.** Isolamento `SERIALIZABLE` (funciona, mas gera falhas de serialização difíceis
 de explicar ao usuário); bloqueio da tabela de reservas (serializa todas as aprovações, inclusive
@@ -354,3 +354,57 @@ essas operações. Leituras de planos não dependem do cadastro (cópia dos dado
 consistência eventual e mais infraestrutura, desnecessária para dados que quase não mudam); Feign
 (equivalente, mais uma dependência); mesmo servidor de banco com esquemas distintos (rejeitado para deixar
 explícito que não há acesso direto ao banco do outro serviço).
+
+## P2-D7 — Outbox transacional com retransmissor e publisher confirms
+
+**Decisão.** A aprovação grava, na mesma transação, uma linha em `outbox_aprovacao` com a mensagem já
+serializada. Um retransmissor agendado publica as linhas pendentes no RabbitMQ (mensagem persistente,
+`mandatory`, publisher confirms correlacionados) e só as marca PUBLICADA após ack sem devolução; falhas ficam
+registradas (`tentativas`, `ultimo_erro`) com retentativa em espera crescente.
+
+**Por quê.** Publicar direto no RabbitMQ dentro do caso de uso criaria duas janelas de inconsistência:
+aprovação confirmada e mensagem perdida (broker fora, queda da aplicação) ou mensagem enviada para aprovação
+desfeita. O outbox preserva a intenção de envio com a atomicidade local do PostgreSQL, sem transação
+distribuída. O custo é a entrega "pelo menos uma vez" e o atraso de até um ciclo do retransmissor —
+aceitos pelo enunciado (consistência eventual) e resolvidos pela idempotência do consumidor.
+
+**Alternativas.** Publicar após o commit (`afterCommit`): perde a mensagem se a aplicação cair entre o commit
+e o envio. CDC (Debezium) lendo o WAL: robusto, mas exige mais infraestrutura. Transação XA: o RabbitMQ não a
+suporta de forma prática.
+
+## P2-D8 — Identificador do evento determinístico por plano
+
+**Decisão.** `eventoId = UUID v3("plano-aprovado:<planoId>")`, porque um plano é aprovado no máximo uma vez.
+
+**Por quê.** Torna idempotentes, com uma só chave, a gravação no outbox (`ON CONFLICT DO NOTHING`), a
+recuperação dos planos inicialmente aprovados a cada inicialização e o consumo (únicos por `evento_id` e
+`plano_id`). Um UUID aleatório exigiria guardar em algum lugar "já gerei o evento deste plano".
+
+## P2-D9 — Consumidor: ack após gravar, retentativa limitada e DLQ
+
+**Decisão.** Listener Spring AMQP em modo AUTO (ack quando o método retorna, depois do commit), 5 tentativas
+com espera crescente para falhas de gravação, mensagens rejeitadas sem reenfileirar indo para a DLQ declarada
+pelo próprio consumidor. Mensagens fora do contrato vão direto para a DLQ.
+
+**Por quê.** Nunca confirmar uma mensagem não gravada, sem deixar uma mensagem envenenada bloqueando a fila
+para sempre. A DLQ dá diagnóstico observável; a recuperação é o reenvio pelo outbox (idempotente) ou mover
+as mensagens no console.
+
+**Alternativas.** Ack manual (mesmo efeito, mais código); requeue infinito (bloqueia a fila com mensagem
+inválida).
+
+## P2-D10 — Propriedade dos dados e da topologia
+
+| Serviço | Dono de | Não acessa |
+|---|---|---|
+| gestao-planos | usuários, pilotos, aeronaves, planos, reservas, outbox; exchange `planos.aprovacoes` | bancos do cadastro e do registro |
+| cadastro-rede | aeroportos, vagas (existência), aerovias | — |
+| registro-aprovacoes | registros históricos; fila `registro.aprovacoes`, DLX e DLQ | gestão e cadastro (a cópia da mensagem basta) |
+
+Cada serviço tem servidor PostgreSQL próprio no compose. A exchange é declarada pelos dois lados (declaração
+idempotente) para que qualquer um possa subir primeiro; a fila é do consumidor. Se o produtor publicar antes da
+fila existir, a mensagem é devolvida (`mandatory`) e permanece PENDENTE — não se perde.
+
+**Registro sem autenticação.** As consultas do registro são somente leitura e não contêm credenciais;
+mantê-las públicas evita replicar a base de usuários da gestão. Em produção, a autenticação ficaria no gateway
+(fora do escopo).

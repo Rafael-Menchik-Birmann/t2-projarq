@@ -1,0 +1,264 @@
+### =====================================================================================
+### Roteiro de demonstração — PARTE 2 (microsserviços)
+### VS Code (extensão REST Client) ou IntelliJ HTTP Client. Tudo passa pelo GATEWAY (porta 8080).
+### Pressupõe ambiente recém-criado:  docker compose down -v && docker compose up --build -d
+### (aguarde ~1 min; no Eureka http://localhost:8761 devem aparecer API-GATEWAY, GESTAO-PLANOS,
+###  CADASTRO-REDE e REGISTRO-APROVACOES). Planos novos recebem ids 13, 14, 15, 16 nesta ordem.
+### Os passos com "$" são comandos de terminal.
+### =====================================================================================
+
+@gw = http://localhost:8080
+@api = http://localhost:8080/api
+@d = 2027-01-15
+@ana = Basic ana ana123
+@bruno = Basic bruno bruno123
+
+### ------------------------------------------------------------ 1. Backend preparado (hexagonal, limites e portas)
+# Sem credenciais → 401 (HTTP Basic + dono do plano desde a etapa 1)
+GET {{api}}/planos
+
+###
+GET {{api}}/planos?situacao=APROVADO
+Authorization: {{ana}}
+
+###
+# Plano 1 é da ana: bruno não pode validar/cancelar → 403
+POST {{api}}/planos/1/cancelamento
+Authorization: {{bruno}}
+
+### ------------------------------------------------------------ 2. Gateway e Eureka
+# Rotas configuradas no gateway
+GET {{gw}}/actuator/gateway/routes
+
+###
+# Instâncias registradas no Eureka
+GET http://localhost:8761/eureka/apps
+Accept: application/json
+
+### ------------------------------------------------------------ 3. Cadastro da rede (microsserviço próprio, cliente HTTP independente)
+GET {{api}}/aeroportos
+
+###
+GET {{api}}/aerovias?origem=POA
+
+###
+GET {{api}}/aerovias?origem=FLN&destino=CWB
+
+###
+GET {{api}}/aeroportos/FLN/vagas
+
+###
+POST {{api}}/aeroportos
+Content-Type: application/json
+
+{ "codigo": "SDU", "nome": "Aeroporto Santos Dumont — Rio de Janeiro", "quantidadeVagas": 20 }
+
+###
+POST {{api}}/aerovias
+Content-Type: application/json
+
+{ "id": "R9", "origem": "GRU", "destino": "SDU", "distanciaKm": 340 }
+
+###
+# Identificador repetido não substitui → 409 ; inexistente → 404
+POST {{api}}/aerovias
+Content-Type: application/json
+
+{ "id": "R1", "origem": "POA", "destino": "GRU", "distanciaKm": 10 }
+
+###
+GET {{api}}/aerovias/R99
+
+### ------------------------------------------------------------ 4. Plano usando dados obtidos por HTTP (plano 13)
+POST {{api}}/planos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "pilotoId": 1, "aeronave": "PR-GOA", "origem": "POA", "destino": "CWB", "partidaPrevista": "{{d}}T20:00:00" }
+
+###
+POST {{api}}/planos/13/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T20:00:00", "aoChegar": { "tipo": "SOBREVOO" } }
+
+###
+POST {{api}}/planos/13/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R4", "altitudePes": 30000, "entradaPrevista": "{{d}}T20:26:00", "aoChegar": { "tipo": "POUSO", "vaga": 7, "permanenciaMin": 30 } }
+
+###
+# valido = true (aerovias e vagas conferidas no cadastro-rede por HTTP)
+GET {{api}}/planos/13/validacao
+Authorization: {{ana}}
+
+###
+# $ docker compose stop cadastro-rede
+# → 503 com "dependencia": "cadastro-rede" (não valida nem aprova sem os dados)
+GET {{api}}/planos/13/validacao
+Authorization: {{ana}}
+
+###
+# Leitura do plano continua funcionando (cópia dos dados da aerovia no trecho)
+GET {{api}}/planos/13
+Authorization: {{ana}}
+
+###
+# $ docker compose start cadastro-rede   (aguarde ~15 s o registro no Eureka)
+
+### ------------------------------------------------------------ 5. Aprovação, reservas locais e registro pelo RabbitMQ
+POST {{api}}/planos/13/aprovacao
+Authorization: {{ana}}
+
+###
+# Reservas locais: 30.000 pés ocupada na R1 às 20h
+GET {{api}}/ocupacao/aerovias/R1/altitudes-disponiveis?inicio={{d}}T20:00:00&fim={{d}}T20:30:00
+Authorization: {{ana}}
+
+###
+# Outbox: PUBLICADA (confirmada pelo broker)
+GET {{api}}/operacao/publicacoes
+Authorization: {{ana}}
+
+###
+# Registro no banco do registro (consistência eventual: alguns segundos)
+GET {{api}}/registros/13
+
+###
+# Os 9 planos aprovados da carga inicial chegaram pelo mesmo fluxo de mensagens
+GET {{api}}/registros
+
+### ------------------------------------------------------------ 6. Sem registro para validação e aprovação malsucedida (plano 14)
+POST {{api}}/planos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "pilotoId": 2, "aeronave": "PR-AZU", "origem": "POA", "destino": "GRU", "partidaPrevista": "{{d}}T21:00:00" }
+
+###
+POST {{api}}/planos/14/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 30000, "entradaPrevista": "{{d}}T21:00:00", "aoChegar": { "tipo": "SOBREVOO" } }
+
+###
+POST {{api}}/planos/14/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R6", "altitudePes": 30000, "entradaPrevista": "{{d}}T21:10:00", "aoChegar": { "tipo": "POUSO", "vaga": 1, "permanenciaMin": 30 } }
+
+###
+GET {{api}}/planos/14/validacao
+Authorization: {{ana}}
+
+###
+# 422 PERCURSO_DESCONTINUO / HORARIO_INCOMPATIVEL — nenhuma reserva, nenhuma mensagem
+POST {{api}}/planos/14/aprovacao
+Authorization: {{ana}}
+
+###
+# 404 no registro; e o plano 14 não aparece no outbox
+GET {{api}}/registros/14
+
+### ------------------------------------------------------------ 7. Consumidor parado (plano 15)
+POST {{api}}/planos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "pilotoId": 1, "aeronave": "PR-GOA", "origem": "POA", "destino": "FLN", "partidaPrevista": "{{d}}T22:00:00" }
+
+###
+POST {{api}}/planos/15/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 31000, "entradaPrevista": "{{d}}T22:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 4, "permanenciaMin": 30 } }
+
+###
+# $ docker compose stop registro-aprovacoes
+POST {{api}}/planos/15/aprovacao
+Authorization: {{ana}}
+
+###
+# Gestão: PUBLICADA (o broker guardou a mensagem). Console http://localhost:15672 → fila registro.aprovacoes: 1 mensagem
+GET {{api}}/operacao/publicacoes?estado=PUBLICADA
+Authorization: {{ana}}
+
+###
+# Registro fora → 503 pelo gateway
+GET {{api}}/registros/15
+
+###
+# $ docker compose start registro-aprovacoes   (aguarde ~20 s) → 200
+GET {{api}}/registros/15
+
+### ------------------------------------------------------------ 8. Broker indisponível + produtor interrompido (plano 16)
+POST {{api}}/planos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "pilotoId": 2, "aeronave": "PR-AZU", "origem": "POA", "destino": "FLN", "partidaPrevista": "{{d}}T23:00:00" }
+
+###
+POST {{api}}/planos/16/trechos
+Authorization: {{ana}}
+Content-Type: application/json
+
+{ "aerovia": "R1", "altitudePes": 32000, "entradaPrevista": "{{d}}T23:00:00", "aoChegar": { "tipo": "POUSO", "vaga": 5, "permanenciaMin": 30 } }
+
+###
+# $ docker compose stop rabbitmq
+# Aprovação continua funcionando (atomicidade local)
+POST {{api}}/planos/16/aprovacao
+Authorization: {{ana}}
+
+###
+# PENDENTE, tentativas crescendo, ultimoErro preenchido
+GET {{api}}/operacao/publicacoes?estado=PENDENTE
+Authorization: {{ana}}
+
+###
+# $ docker compose stop gestao-planos            ← produtor interrompido com a intenção de envio no banco
+# $ docker compose start rabbitmq
+# $ docker compose start gestao-planos           (aguarde ~40 s)
+# → o retransmissor retoma: PUBLICADA, e o registro aparece
+GET {{api}}/registros/16
+
+### ------------------------------------------------------------ 9. Reenvio sem duplicar
+POST {{api}}/operacao/publicacoes/13/reenvio
+Authorization: {{ana}}
+
+###
+# $ docker compose logs registro-aprovacoes | grep REPETIDA
+# Continua um único registro do plano 13 (total inalterado)
+GET {{api}}/registros
+
+### ------------------------------------------------------------ 10. Cancelamento futuro preserva o registro histórico
+POST {{api}}/planos/13/cancelamento
+Authorization: {{ana}}
+
+###
+# Reservas liberadas
+GET {{api}}/ocupacao/aerovias/R1/altitudes-disponiveis?inicio={{d}}T20:00:00&fim={{d}}T20:30:00
+Authorization: {{ana}}
+
+###
+# O registro da aprovação continua lá
+GET {{api}}/registros/13
+
+### ------------------------------------------------------------ 11. Persistência após reinicialização
+# $ docker compose restart      (ou: docker compose down && docker compose up -d — SEM -v)
+GET {{api}}/planos/13
+Authorization: {{ana}}
+
+###
+GET {{api}}/aeroportos/SDU
+
+###
+# Mesma quantidade de registros (a recuperação da carga inicial não duplica)
+GET {{api}}/registros

@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -49,7 +50,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * "Agora" fixado em 2026-12-01 12:00. Requer Docker (sem Docker, é ignorado).
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = {"app.relogio.agora=2026-12-01T12:00:00", "eureka.client.enabled=false"})
+@SpringBootTest(properties = {"app.relogio.agora=2026-12-01T12:00:00", "eureka.client.enabled=false",
+        // sem broker neste teste: o outbox é verificado diretamente; o envio ao RabbitMQ é coberto por RetransmissorIntegracaoTest
+        "app.outbox.retransmissor.habilitado=false", "management.health.rabbit.enabled=false"})
 @AutoConfigureMockMvc
 @Import(CadastroDaRedeDeTeste.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -73,10 +76,25 @@ class ApiIntegracaoTest {
     RepositorioReservas reservas;
     @Autowired
     ControleDeOcupacao controle;
+    @Autowired
+    JdbcTemplate jdbc;
+
+    /** Linhas do outbox (intenções de envio ao registro) do plano. */
+    private int outbox(long planoId) {
+        return jdbc.queryForObject("SELECT count(*) FROM outbox_aprovacao WHERE plano_id = ?", Integer.class, planoId);
+    }
+
+    private int outboxTotal() {
+        return jdbc.queryForObject("SELECT count(*) FROM outbox_aprovacao", Integer.class);
+    }
 
     @Test
     @Order(1)
     void dadosIniciais_ocupacaoDaDataDeReferenciaEReservasConsequenciaDosPlanos() throws Exception {
+        // os 9 planos aprovados da carga inicial (8 APROVADO + 1 CANCELADO) têm a comunicação no outbox, e nenhum outro
+        assertEquals(9, outboxTotal());
+        assertEquals(1, outbox(9));
+        assertEquals(0, outbox(10) + outbox(11) + outbox(12));
         mvc.perform(como("ana", get("/api/ocupacao").param("data", D)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalDeAerovias").value(8))
@@ -107,6 +125,7 @@ class ApiIntegracaoTest {
 
         mvc.perform(como("bruno", get("/api/planos/{id}/validacao", id))).andExpect(status().isForbidden());
         mvc.perform(como("ana", get("/api/planos/{id}/validacao", id))).andExpect(jsonPath("$.valido").value(true));
+        assertEquals(0, outbox(id)); // validar não comunica nada
         assertTrue(altitudesLivres("R1", D + "T20:00:00", D + "T20:30:00").contains(30000));
 
         mvc.perform(como("bruno", post("/api/planos/{id}/aprovacao", id))).andExpect(status().isForbidden());
@@ -114,6 +133,7 @@ class ApiIntegracaoTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plano.situacao").value("APROVADO"))
                 .andExpect(jsonPath("$.reservasEfetivadas").value(4));
+        assertEquals(1, outbox(id)); // aprovação efetivada → intenção de envio gravada na mesma transação
         assertFalse(altitudesLivres("R1", D + "T20:00:00", D + "T20:30:00").contains(30000));
         incluirTrecho("ana", id, "R6", 30000, D + "T21:14:00", pouso(1, 30)).andExpect(status().isConflict());
     }
@@ -127,6 +147,7 @@ class ApiIntegracaoTest {
         String v = validar("ana", percurso);
         assertTrue(v.contains("PERCURSO_DESCONTINUO") && v.contains("HORARIO_INCOMPATIVEL"));
         mvc.perform(como("ana", post("/api/planos/{id}/aprovacao", percurso))).andExpect(status().isUnprocessableEntity());
+        assertEquals(0, outbox(percurso)); // aprovação malsucedida não comunica nada
 
         long curto = criarPlano("ana", "PT-LEV", "POA", "GRU", D + "T21:00:00");
         incluirTrecho("ana", curto, "R2", 26000, D + "T21:00:00", pouso(3, 30));
@@ -147,6 +168,8 @@ class ApiIntegracaoTest {
         mvc.perform(como("bruno", post("/api/planos/12/aprovacao")))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.validacao.violacoes[0].codigo").value("ALTITUDE_INDISPONIVEL"));
+        assertEquals(1, outbox(11));
+        assertEquals(0, outbox(12));
         mvc.perform(como("bruno", get("/api/ocupacao/aeroportos/FLN/vagas-disponiveis")
                         .param("inicio", D + "T19:58:00").param("fim", D + "T20:28:00")))
                 .andExpect(jsonPath("$.vagasOcupadas.length()").value(1));
@@ -158,6 +181,7 @@ class ApiIntegracaoTest {
         mvc.perform(como("ana", post("/api/planos/1/cancelamento")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reservasLiberadas").value(4));
+        assertEquals(1, outbox(1)); // o cancelamento não apaga nem gera outra comunicação de aprovação
         assertTrue(altitudesLivres("R2", D + "T08:00:00", D + "T10:00:00").contains(30000));
         mvc.perform(como("bruno", post("/api/planos/8/cancelamento"))).andExpect(status().isConflict());
         mvc.perform(como("bruno", post("/api/planos/12/abandono"))).andExpect(jsonPath("$.situacao").value("ABANDONADO"));
@@ -176,12 +200,28 @@ class ApiIntegracaoTest {
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(jsonPath("$.dependencia").value("cadastro-rede"));
             mvc.perform(como("ana", get("/api/planos/{id}", id))).andExpect(jsonPath("$.situacao").value("EM_EDICAO"));
+            assertEquals(0, outbox(id));
         } finally {
             CadastroDaRedeDeTeste.CADASTRO.indisponivel = false;
         }
         mvc.perform(como("ana", post("/api/planos/{id}/aprovacao", id))).andExpect(status().isOk());
         incluirTrecho("ana", criarPlano("ana", "PR-GOA", "POA", "FLN", D + "T23:00:00"), "R99", 30000, D + "T23:00:00", pouso(1, 30))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Order(60)
+    void diagnosticoEReenvioDoOutbox() throws Exception {
+        int total = outboxTotal();
+        mvc.perform(como("carla", get("/api/operacao/publicacoes")))
+                .andExpect(jsonPath("$.length()").value(total))
+                .andExpect(jsonPath("$[0].estado").value("PENDENTE"));
+        mvc.perform(como("carla", post("/api/operacao/publicacoes/1/reenvio")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reenvios").value(1))
+                .andExpect(jsonPath("$.estado").value("PENDENTE"));
+        mvc.perform(como("carla", post("/api/operacao/publicacoes/12/reenvio"))).andExpect(status().isConflict());
+        assertEquals(total, outboxTotal()); // reenvio reaproveita a mesma linha (mesmo eventoId)
     }
 
     // ------------------------------------------------------------------ auxiliares

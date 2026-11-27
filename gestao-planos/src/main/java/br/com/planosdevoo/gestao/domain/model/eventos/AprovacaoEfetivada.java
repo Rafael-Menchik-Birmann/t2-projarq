@@ -1,6 +1,11 @@
 package br.com.planosdevoo.gestao.domain.model.eventos;
 
 import br.com.planosdevoo.gestao.domain.model.comum.RegraDeNegocioException;
+import br.com.planosdevoo.gestao.domain.model.frota.Aeronave;
+import br.com.planosdevoo.gestao.domain.model.frota.AeronaveCarga;
+import br.com.planosdevoo.gestao.domain.model.frota.AeronaveComercial;
+import br.com.planosdevoo.gestao.domain.model.frota.AeronaveParticular;
+import br.com.planosdevoo.gestao.domain.model.frota.AeronavePassageiros;
 import br.com.planosdevoo.gestao.domain.model.planos.PlanoDeVoo;
 import br.com.planosdevoo.gestao.domain.model.planos.Pouso;
 import br.com.planosdevoo.gestao.domain.model.planos.SituacaoPlano;
@@ -36,7 +41,18 @@ public record AprovacaoEfetivada(
     public record PilotoAprovado(Long id, String nome) {
     }
 
-    public record AeronaveAprovada(String prefixo, String categoria, double velocidadeCruzeiroKmh, double autonomiaKm) {
+    /** Características da aeronave; os campos específicos de cada categoria ficam nulos nas demais. */
+    public record AeronaveAprovada(String prefixo, String categoria, double velocidadeCruzeiroKmh, double autonomiaKm,
+                                   String companhiaAerea, String empresaManutencao,
+                                   Integer capacidadePassageiros, Double capacidadeCargaToneladas) {
+
+        static AeronaveAprovada de(Aeronave a) {
+            return new AeronaveAprovada(a.getPrefixo(), a.categoria(), a.getVelocidadeCruzeiroKmh(), a.getAutonomiaKm(),
+                    a instanceof AeronaveComercial c ? c.getCompanhiaAerea() : null,
+                    a instanceof AeronaveParticular p ? p.getEmpresaManutencao() : null,
+                    a instanceof AeronavePassageiros p ? Integer.valueOf(p.getCapacidadePassageiros()) : null,
+                    a instanceof AeronaveCarga c ? Double.valueOf(c.getCapacidadeCargaToneladas()) : null);
+        }
     }
 
     public record TrechoAprovado(int ordem, String aerovia, String origem, String destino, double distanciaKm,
@@ -64,8 +80,7 @@ public record AprovacaoEfetivada(
                 plano.getAprovadoEm(),
                 plano.getCriador(),
                 new PilotoAprovado(plano.getPiloto().getId(), plano.getPiloto().getNome()),
-                new AeronaveAprovada(plano.getAeronave().getPrefixo(), plano.getAeronave().categoria(),
-                        plano.getAeronave().getVelocidadeCruzeiroKmh(), plano.getAeronave().getAutonomiaKm()),
+                AeronaveAprovada.de(plano.getAeronave()),
                 plano.getOrigem(),
                 plano.getDestino(),
                 plano.getPartidaPrevista(),

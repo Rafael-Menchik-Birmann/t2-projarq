@@ -1,5 +1,6 @@
-# Etapa 3 — cadastro da rede extraído para microsserviço com banco próprio (HTTP síncrono).
-# Portas publicadas no host: 8080 (gateway, único ponto de entrada da API) e 8761 (painel do Eureka).
+# Etapa 4 — gestão, cadastro (HTTP síncrono) e registro de aprovações (RabbitMQ), cada um com seu banco.
+# Portas publicadas no host: 8080 (gateway, único ponto de entrada da API), 8761 (painel do Eureka) e
+# 15672 (console de gerenciamento do RabbitMQ, usuário planos / planos).
 # As aplicações de negócio NÃO publicam portas: só são alcançáveis pela rede interna (via gateway).
 # Cada aplicação tem seu próprio banco (servidores PostgreSQL separados, cada um com seu volume).
 services:
@@ -30,6 +31,36 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  postgres-registro:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: registro
+      POSTGRES_USER: registro
+      POSTGRES_PASSWORD: registro
+    volumes:
+      - dados-registro:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U registro -d registro"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    hostname: rabbitmq          # o nome do nó define o diretório de dados: fixo para manter as filas no volume
+    environment:
+      RABBITMQ_DEFAULT_USER: planos
+      RABBITMQ_DEFAULT_PASS: planos
+    ports:
+      - "15672:15672"
+    volumes:
+      - dados-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   eureka-server:
     build:
@@ -68,6 +99,7 @@ services:
       DB_USER: gestao
       DB_PASSWORD: gestao
       EUREKA_URL: http://eureka-server:8761/eureka/
+      RABBITMQ_HOST: rabbitmq
 
   cadastro-rede:
     build:
@@ -85,6 +117,27 @@ services:
       DB_PASSWORD: cadastro
       EUREKA_URL: http://eureka-server:8761/eureka/
 
+  registro-aprovacoes:
+    build:
+      context: .
+      args:
+        MODULO: registro-aprovacoes
+    depends_on:
+      postgres-registro:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres-registro:5432/registro
+      DB_USER: registro
+      DB_PASSWORD: registro
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      RABBITMQ_HOST: rabbitmq
+
 volumes:
   dados-postgres:
   dados-cadastro:
+  dados-registro:
+  dados-rabbitmq:

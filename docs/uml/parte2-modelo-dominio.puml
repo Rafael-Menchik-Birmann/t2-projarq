@@ -1,0 +1,100 @@
+@startuml parte2-modelo-dominio
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+title Modelo de domínio após a extração (Parte 2) — o que mudou em relação à Parte 1
+
+package "gestao-planos :: domain.model" {
+  class PlanoDeVoo <<aggregate root>> {
+    id
+    criador : String
+    origem : String  <<código>>
+    destino : String <<código>>
+    partidaPrevista
+    situacao : SituacaoPlano
+    aprovadoEm : Instant
+    --
+    exigirCriador(usuario)
+    aprovar(instante)
+    cancelar(agora)
+  }
+  class Trecho {
+    ordem
+    altitude : Altitude
+    entradaPrevista
+    chegada
+  }
+  class DadosDaAerovia <<value object>> {
+    id, origem, destino, distanciaKm
+    .. cópia (snapshot) do cadastro ..
+  }
+  class DadosDoAeroporto <<value object>> {
+    codigo, nome, vagas : List<Integer>
+  }
+  class VagaRef <<value object>> {
+    aeroporto : String
+    numero : int
+  }
+  interface PassagemAeroporto <<sealed>>
+  class Sobrevoo
+  class Pouso {
+    permanenciaMin
+  }
+  abstract class Reserva <<sealed>> {
+    planoId, slot
+  }
+  class ReservaAerovia {
+    aeroviaId, altitude
+  }
+  class ReservaVaga
+  class AprovacaoEfetivada <<domain event>> {
+    eventoId : UUID <<determinístico por plano>>
+    planoId, aprovadoEm, criador
+    piloto, aeronave (características)
+    origem, destino, partida, chegada
+    trechos (aerovia, altitude, horários, pouso/vaga/permanência)
+  }
+  class SituacaoDePublicacao {
+    estado : PENDENTE | PUBLICADA
+    tentativas, reenvios, ultimoErro
+  }
+  PlanoDeVoo *-- "1..*" Trecho : percurso
+  Trecho --> DadosDaAerovia
+  Trecho *-- PassagemAeroporto : aoChegar
+  PassagemAeroporto <|.. Sobrevoo
+  PassagemAeroporto <|.. Pouso
+  Pouso --> VagaRef
+  Reserva <|-- ReservaAerovia
+  Reserva <|-- ReservaVaga
+  ReservaVaga --> VagaRef
+  AprovacaoEfetivada ..> PlanoDeVoo : de(plano)
+}
+
+package "cadastro-rede :: domain.model" {
+  class Aeroporto {
+    codigo, nome, vagas : List<Integer>
+  }
+  class Aerovia {
+    id, origem, destino, distanciaKm
+  }
+}
+
+package "registro-aprovacoes :: domain.model" {
+  class RegistroDeAprovacao {
+    eventoId, planoId, versaoContrato
+    aprovadoEm, recebidoEm
+    criador, piloto, aeronave, origem, destino
+    partidaPrevista, chegadaPrevista, quantidadeTrechos
+    conteudo : String <<cópia integral da mensagem>>
+  }
+}
+
+DadosDaAerovia .[#888].> Aerovia : <<obtido por HTTP\nsem FK>>
+DadosDoAeroporto .[#888].> Aeroporto : <<obtido por HTTP>>
+RegistroDeAprovacao .[#888].> AprovacaoEfetivada : <<recebido pelo RabbitMQ\n(contrato v1)>>
+
+note bottom of VagaRef
+  A EXISTÊNCIA da vaga é do cadastro;
+  a OCUPAÇÃO (reserva por slot) é da gestão.
+end note
+@enduml
