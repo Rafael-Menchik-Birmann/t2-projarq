@@ -1,5 +1,8 @@
 # Decisões de projeto e arquitetura
 
+> **Parte 2 (microsserviços):** as decisões novas estão no fim deste documento, a partir de **P2-D1**.
+> As decisões D1–D12 da Parte 1 continuam valendo, exceto onde uma decisão P2 diz que as substitui.
+
 Cada decisão registra o **contexto**, a **decisão adotada**, as **alternativas consideradas** e a
 **justificativa**, relacionando-a aos requisitos do enunciado (seções citadas entre parênteses).
 
@@ -265,3 +268,60 @@ determinísticas nos testes e simuláveis na apresentação.
 | Abandono | abandonar plano 12 (ou um novo) |
 | Aprovados/cancelados/abandonados consultáveis | `GET /api/planos?situacao=...` |
 | Somente em edição é modificável | alterar plano aprovado/abandonado → 409 |
+
+
+---
+
+# Parte 2 — evolução para microsserviços
+
+## P2-D1 — Gestão em arquitetura hexagonal completa (substitui D1 e D2)
+
+**Contexto.** O feedback da Parte 1 apontou que o código não era hexagonal: as entidades do domínio eram
+entidades JPA, os serviços de aplicação usavam `@Service`/`@Transactional` e os controllers dependiam de
+classes concretas. A Parte 2 exige isolar responsabilidades por interfaces para trocar tecnologias.
+
+**Decisão.** Estrutura `domain` / `infra` com portas explícitas:
+`domain.model` (Java puro), `domain.ports.in.usecases` (uma interface por caso de uso, Commands e as
+implementações `ServicoX`), `domain.ports.out.repositories` (persistência, cadastro da rede, publicação,
+unidade de trabalho); `infra.adapters.in.rest`, `infra.adapters.out.*` e `infra.config`. Entidades JPA
+próprias com mapeadores; DTOs de request/response na borda HTTP.
+
+**Alternativas.** Manter as camadas da Parte 1 (o enunciado da Parte 2 permite), aplicando portas só nos
+pontos de extração. Rejeitada: o feedback pedia hexagonal e as portas de saída são exatamente os pontos que
+as etapas 3 e 4 trocam.
+
+**Custo assumido.** Mais classes (entidades JPA + mapeadores + DTOs). Uma nova categoria de aeronave agora
+exige também um caso no `FrotaMapper` e um subtipo no `NovaAeronaveRequest`.
+
+## P2-D2 — Fronteira transacional como porta (`UnidadeDeTrabalho`)
+
+**Decisão.** Os casos de uso chamam `unidadeDeTrabalho.executar(() -> ...)`; a infraestrutura implementa com
+`TransactionTemplate`. A aprovação continua integral: bloqueio, revalidação, reservas, situação e registro da
+intenção de publicar ficam na **mesma** unidade.
+
+**Alternativa.** Proxy transacional configurado em `infra.config` em volta das interfaces de caso de uso.
+Rejeitada: a fronteira ficaria invisível no código do caso de uso, e o outbox (etapa 4) depende de saber
+exatamente o que está dentro dela.
+
+## P2-D3 — Cadastro da rede atrás da porta `CadastroDaRede`, com cópia dos dados usados
+
+**Decisão.** A gestão não tem entidades nem FKs do cadastro. Guarda identificadores (código do aeroporto, id
+da aerovia, aeroporto + número da vaga) e, em cada trecho, uma **cópia** de origem, destino e distância da
+aerovia usada. A migração V4 preencheu essas colunas a partir das tabelas antigas antes de remover as FKs.
+
+**Por que copiar.** Aerovias são imutáveis; o plano precisa calcular horários e ser lido mesmo com o cadastro
+fora do ar; e o registro histórico da aprovação precisa dos dados do momento. A validação e a aprovação, porém,
+**conferem** os dados atuais no cadastro (aerovia existe e é igual à cópia; vaga existe) — e não concluem se o
+cadastro estiver indisponível.
+
+**Alternativa.** Guardar só o id e consultar o cadastro a cada leitura. Rejeitada: toda consulta de plano
+passaria a depender do outro serviço.
+
+## P2-D4 — Autenticação HTTP Basic e propriedade dos planos
+
+**Decisão.** Spring Security com HTTP Basic, usuários na tabela `usuario` (senha com hash bcrypt). O plano
+guarda o `criador`; a regra "somente o criador opera sobre o plano" é **de domínio** (`PlanoDeVoo.exigirCriador`,
+HTTP 403), não de configuração. Consultas: qualquer usuário autenticado. Cadastro da rede: público.
+
+**Alternativas.** OAuth2/JWT com provedor de identidade (fora do escopo — o enunciado não exige novo provedor);
+autorização por anotação no controller (espalharia a regra pela borda).

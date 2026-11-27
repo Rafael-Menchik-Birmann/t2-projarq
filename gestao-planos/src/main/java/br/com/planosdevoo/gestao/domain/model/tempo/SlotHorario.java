@@ -1,0 +1,40 @@
+package br.com.planosdevoo.gestao.domain.model.tempo;
+
+import br.com.planosdevoo.gestao.domain.model.comum.RegraDeNegocioException;
+
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
+
+/** Value object: slot de uma hora, sempre alinhado à hora cheia ([inicio, inicio + 1h)). */
+public record SlotHorario(LocalDateTime inicio) implements Comparable<SlotHorario> {
+
+    public SlotHorario {
+        Objects.requireNonNull(inicio, "início do slot é obrigatório");
+        if (!inicio.equals(inicio.truncatedTo(ChronoUnit.HOURS))) {
+            throw new RegraDeNegocioException("Slot deve começar em hora cheia: " + inicio);
+        }
+    }
+
+    public static SlotHorario contendo(LocalDateTime instante) {
+        return new SlotHorario(instante.truncatedTo(ChronoUnit.HOURS));
+    }
+
+    public LocalDateTime fim() {
+        return inicio.plusHours(1);
+    }
+
+    public SlotHorario proximo() {
+        return new SlotHorario(fim());
+    }
+
+    @Override
+    public int compareTo(SlotHorario outro) {
+        return inicio.compareTo(outro.inicio);
+    }
+
+    @Override
+    public String toString() {
+        return inicio.toLocalDate() + " " + inicio.toLocalTime() + "–" + fim().toLocalTime();
+    }
+}

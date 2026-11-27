@@ -1,35 +1,33 @@
+# Etapa 1 — monólito preparado para extração (gestão + módulo de cadastro da rede no mesmo processo).
 services:
-  db:
+  postgres:
     image: postgres:16-alpine
-    container_name: planosdevoo-db
     environment:
-      POSTGRES_DB: planosdevoo
-      POSTGRES_USER: planos
-      POSTGRES_PASSWORD: planos
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
     volumes:
-      - dados-planosdevoo:/var/lib/postgresql/data
+      - dados-postgres:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U planos -d planosdevoo"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 3s
       timeout: 3s
       retries: 20
 
-  app:
-    build: .
-    container_name: planosdevoo-app
+  gestao-planos:
+    build:
+      context: .
+      args:
+        MODULO: gestao-planos
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
     environment:
-      DB_URL: jdbc:postgresql://db:5432/planosdevoo
-      DB_USER: planos
-      DB_PASSWORD: planos
-      DATA_REFERENCIA: "2027-01-15"
-      # AGORA: "2027-01-15T12:00:00"   # opcional: fixa o "agora" da aplicação
+      DB_URL: jdbc:postgresql://postgres:5432/gestao
+      DB_USER: gestao
+      DB_PASSWORD: gestao
     ports:
-      - "8080:8080"
+      - "8081:8081"
 
 volumes:
-  dados-planosdevoo:
+  dados-postgres:
