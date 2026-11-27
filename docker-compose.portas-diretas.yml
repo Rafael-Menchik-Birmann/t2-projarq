@@ -1,0 +1,7 @@
+# Opcional, só para diagnóstico: publica as portas das aplicações de negócio no host.
+#   docker compose -f docker-compose.yml -f docker-compose.portas-diretas.yml up -d
+# Em operação normal (e na demonstração) o acesso é somente pelo gateway (porta 8080).
+services:
+  gestao-planos:
+    ports:
+      - "8081:8081"

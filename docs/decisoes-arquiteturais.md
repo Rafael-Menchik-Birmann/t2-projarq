@@ -325,3 +325,16 @@ HTTP 403), não de configuração. Consultas: qualquer usuário autenticado. Cad
 
 **Alternativas.** OAuth2/JWT com provedor de identidade (fora do escopo — o enunciado não exige novo provedor);
 autorização por anotação no controller (espalharia a regra pela borda).
+
+## P2-D5 — Gateway com rotas explícitas em código e circuit breaker; Eureka separado
+
+**Decisão.** Spring Cloud Gateway (WebFlux) com rotas declaradas em `RotasConfig` (Java), destinos sempre por
+nome lógico `lb://<serviço>` resolvido pelo Eureka. Cada rota tem circuit breaker com fallback 503 (RFC 7807).
+Só o gateway (8080) e o painel do Eureka (8761) publicam portas.
+
+**Alternativas.** Rotas em `application.yml` (equivalentes; o prefixo de propriedades mudou entre versões do
+Spring Cloud Gateway, e o código Java é verificado pelo compilador); rotas descobertas automaticamente
+(`discovery.locator`), que exporiam todo serviço registrado sem controle dos caminhos.
+
+**Consequência.** O gateway não autentica: a gestão continua aplicando HTTP Basic e a regra de propriedade,
+e o gateway apenas repassa o cabeçalho `Authorization`.

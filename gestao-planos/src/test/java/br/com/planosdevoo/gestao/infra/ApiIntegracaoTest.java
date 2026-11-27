@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * compartilham o banco). "Agora" fixado em 2026-12-01 12:00. Requer Docker (sem Docker, é ignorado).
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = "app.relogio.agora=2026-12-01T12:00:00")
+@SpringBootTest(properties = {"app.relogio.agora=2026-12-01T12:00:00", "eureka.client.enabled=false"})
 @AutoConfigureMockMvc
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ApiIntegracaoTest {

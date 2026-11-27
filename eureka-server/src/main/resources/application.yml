@@ -1,0 +1,18 @@
+server:
+  port: ${PORT:8761}
+
+spring:
+  application:
+    name: eureka-server
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    register-with-eureka: false   # o próprio servidor não se registra
+    fetch-registry: false
+  server:
+    # para a demonstração: instâncias paradas saem do catálogo em poucos segundos
+    enable-self-preservation: false
+    eviction-interval-timer-in-ms: 5000
+    response-cache-update-interval-ms: 3000

@@ -1,4 +1,6 @@
-# Etapa 1 — monólito preparado para extração (gestão + módulo de cadastro da rede no mesmo processo).
+# Etapa 2 — infraestrutura (Eureka + Gateway) em volta do monólito.
+# Portas publicadas no host: 8080 (gateway, único ponto de entrada da API) e 8761 (painel do Eureka).
+# A gestão NÃO publica porta: só é alcançável pela rede interna do compose (via gateway).
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,6 +16,28 @@ services:
       timeout: 3s
       retries: 20
 
+  eureka-server:
+    build:
+      context: .
+      args:
+        MODULO: eureka-server
+    environment:
+      EUREKA_HOSTNAME: eureka-server
+    ports:
+      - "8761:8761"
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        MODULO: api-gateway
+    depends_on:
+      - eureka-server
+    environment:
+      EUREKA_URL: http://eureka-server:8761/eureka/
+    ports:
+      - "8080:8080"
+
   gestao-planos:
     build:
       context: .
@@ -22,12 +46,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      eureka-server:
+        condition: service_started
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/gestao
       DB_USER: gestao
       DB_PASSWORD: gestao
-    ports:
-      - "8081:8081"
+      EUREKA_URL: http://eureka-server:8761/eureka/
 
 volumes:
   dados-postgres:
