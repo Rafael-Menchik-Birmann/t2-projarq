@@ -216,10 +216,14 @@ class ApiIntegracaoTest {
         mvc.perform(como("carla", get("/api/operacao/publicacoes")))
                 .andExpect(jsonPath("$.length()").value(total))
                 .andExpect(jsonPath("$[0].estado").value("PENDENTE"));
+        // o retransmissor está desligado neste teste: simula o confirm do broker para reenviar uma mensagem JÁ
+        // PUBLICADA (caso do roteiro de demonstração), que precisa voltar a PENDENTE sem violar ck_outbox_publicada
+        jdbc.update("UPDATE outbox_aprovacao SET estado = 'PUBLICADA', publicada_em = now() WHERE plano_id = 1");
         mvc.perform(como("carla", post("/api/operacao/publicacoes/1/reenvio")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reenvios").value(1))
-                .andExpect(jsonPath("$.estado").value("PENDENTE"));
+                .andExpect(jsonPath("$.estado").value("PENDENTE"))
+                .andExpect(jsonPath("$.publicadaEm").doesNotExist());
         mvc.perform(como("carla", post("/api/operacao/publicacoes/12/reenvio"))).andExpect(status().isConflict());
         assertEquals(total, outboxTotal()); // reenvio reaproveita a mesma linha (mesmo eventoId)
     }

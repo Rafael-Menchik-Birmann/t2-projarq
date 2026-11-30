@@ -86,5 +86,5 @@
 |---|---|
 | mensagem nova e válida | grava o registro (cópia integral do JSON) e **então** confirma (ack) |
 | mesmo `eventoId`/`planoId` já registrado | confirma sem gravar (idempotência) |
-| corpo fora do contrato (JSON inválido, versão desconhecida, campo obrigatório ausente) | rejeita sem reenfileirar → **DLQ** |
+| corpo fora do contrato (JSON inválido, versão desconhecida, campo obrigatório ausente) | não grava; depois das mesmas 5 tentativas, rejeita sem reenfileirar → **DLQ** |
 | falha ao gravar (banco fora do ar etc.) | **sem ack**; até 5 tentativas (1 s, 2 s, 4 s, 8 s); depois → **DLQ** |

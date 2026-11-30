@@ -51,8 +51,9 @@ editar ou tentar aprovar sem sucesso nunca grava no outbox (`ApiIntegracaoTest` 
   retorna depois do commit da transação do registro.
 - Idempotência em duas camadas: verificação por `eventoId`/`planoId` e restrições únicas no banco (entrega
   concorrente → `RegistroDuplicadoException` → tratada como "já registrado").
-- Falha de gravação: sem ack, 5 tentativas com espera crescente, depois DLQ. Mensagem fora do contrato:
-  direto para a DLQ.
+- Falha de gravação: sem ack, 5 tentativas com espera crescente (1, 2, 4, 8 s), depois DLQ. Mensagem fora do
+  contrato: também vai para a DLQ sem gerar registro, depois das mesmas tentativas (~15 s), porque o retry do
+  listener não distingue o tipo de falha.
 
 ## 5. Planos inicialmente aprovados
 
@@ -77,7 +78,7 @@ O cancelamento posterior **não** altera o registro: ele é o histórico da apro
 | Fila inexistente (consumidor nunca subiu) | `ultimoErro` "mensagem devolvida pelo broker" | automática quando o consumidor declarar a fila |
 | Consumidor parado | console RabbitMQ (`:15672`): mensagens prontas em `registro.aprovacoes` | automática ao reiniciar o consumidor |
 | Banco do registro fora / erro ao gravar | log ERROR do consumidor; mensagens na DLQ após as tentativas | corrigir e `POST /api/operacao/publicacoes/{id}/reenvio` (ou mover da DLQ pelo console — "Move messages") |
-| Mensagem fora do contrato | DLQ + log ERROR com o motivo | corrigir o produtor; mensagem fica na DLQ para análise |
+| Mensagem fora do contrato | log ERROR com o motivo (uma linha por tentativa); na DLQ após ~15 s | corrigir o produtor; mensagem fica na DLQ para análise |
 | Reenvio/reentrega | log INFO "Mensagem REPETIDA ignorada" | nenhuma (idempotente) |
 
 ## 8. Demonstração (ver também `docs/parte2/roteiro-demonstracao-parte2.http`)

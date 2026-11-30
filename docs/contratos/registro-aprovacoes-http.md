@@ -19,7 +19,7 @@ Pelo gateway, com o serviço fora do ar: **503** (`fallback` do circuit breaker,
 | Método e caminho | Resposta |
 |---|---|
 | `GET /api/operacao/publicacoes[?estado=PENDENTE\|PUBLICADA]` | situação de cada comunicação: `eventoId`, `planoId`, `estado`, `tentativas`, `reenvios`, `ultimoErro`, `registradaEm`, `publicadaEm` |
-| `POST /api/operacao/publicacoes/{planoId}/reenvio` | recoloca a mensagem do plano como PENDENTE (mesmo `eventoId`); **409** se o plano nunca foi aprovado; **404** se não existe |
+| `POST /api/operacao/publicacoes/{planoId}/reenvio` | recoloca a mensagem do plano como PENDENTE (mesmo `eventoId`, `publicadaEm` vazio até o broker confirmar o novo envio), inclusive se já estava PUBLICADA; **409** se o plano nunca foi aprovado; **404** se não existe |
 
 Exigem autenticação HTTP Basic (qualquer usuário). `PUBLICADA` significa confirmada pelo broker — não que o
 registro já gravou; isso se verifica em `GET /api/registros/{planoId}`.

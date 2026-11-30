@@ -46,12 +46,15 @@ docker compose up --build -d
 curl http://localhost:8080/api/aeroportos                       # atendido pelo cadastro-rede
 curl "http://localhost:8080/api/aerovias?origem=POA"
 curl http://localhost:8080/api/aeroportos/POA/vagas
-curl -u ana:ana123 -X POST http://localhost:8080/api/planos/1/validacao   # gestão consulta o cadastro
+curl -u ana:ana123 http://localhost:8080/api/planos/11/validacao   # gestão consulta o cadastro
 docker compose stop cadastro-rede
-curl -u ana:ana123 -X POST http://localhost:8080/api/planos/1/validacao   # 503, dependencia=cadastro-rede
-curl -u ana:ana123 http://localhost:8080/api/planos/1                     # leitura de plano continua (cópia)
+curl -u ana:ana123 http://localhost:8080/api/planos/11/validacao   # 503, dependencia=cadastro-rede
+curl -u ana:ana123 http://localhost:8080/api/planos/11             # leitura de plano continua (cópia)
 docker compose start cadastro-rede
 ```
+
+A validação é `GET` e só vale para plano `EM_EDICAO` do próprio criador: o plano 11 da carga inicial é da ana
+e está em edição. Num plano já aprovado (ex.: o 1) a resposta seria 409, antes de qualquer consulta ao cadastro.
 
 ## 5. Testes
 

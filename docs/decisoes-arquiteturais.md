@@ -384,7 +384,9 @@ recuperação dos planos inicialmente aprovados a cada inicialização e o consu
 
 **Decisão.** Listener Spring AMQP em modo AUTO (ack quando o método retorna, depois do commit), 5 tentativas
 com espera crescente para falhas de gravação, mensagens rejeitadas sem reenfileirar indo para a DLQ declarada
-pelo próprio consumidor. Mensagens fora do contrato vão direto para a DLQ.
+pelo próprio consumidor. Mensagens fora do contrato também terminam na DLQ, sem gerar registro, mas só depois
+das mesmas 5 tentativas (~15 s): o retry do Spring AMQP configurado pelo Spring Boot retenta qualquer exceção,
+inclusive a `AmqpRejectAndDontRequeueException` lançada pelo consumidor.
 
 **Por quê.** Nunca confirmar uma mensagem não gravada, sem deixar uma mensagem envenenada bloqueando a fila
 para sempre. A DLQ dá diagnóstico observável; a recuperação é o reenvio pelo outbox (idempotente) ou mover
@@ -392,6 +394,11 @@ as mensagens no console.
 
 **Alternativas.** Ack manual (mesmo efeito, mais código); requeue infinito (bloqueia a fila com mensagem
 inválida).
+
+**Melhoria possível.** Classificar as exceções do retry (`RabbitRetryTemplateCustomizer` com um
+`SimpleRetryPolicy` que examine as causas e não retente `AmqpRejectAndDontRequeueException`), para que a
+mensagem fora do contrato vá à DLQ na primeira tentativa. O atraso atual não afeta a corretude: a mensagem
+inválida nunca é confirmada nem registrada.
 
 ## P2-D10 — Propriedade dos dados e da topologia
 

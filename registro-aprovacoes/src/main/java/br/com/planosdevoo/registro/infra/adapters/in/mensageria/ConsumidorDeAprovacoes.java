@@ -20,7 +20,8 @@ import java.nio.charset.StandardCharsets;
  * método termina normalmente — e ele só termina depois que a transação do registro foi confirmada.
  * Se a gravação falhar (ex.: banco fora do ar), a exceção propaga: a mensagem NÃO é confirmada, é
  * retentada com espera crescente e, esgotadas as tentativas, vai para a DLQ {@value TopologiaDoRegistro#DLQ}.
- * Mensagem fora do contrato vai direto para a DLQ (não adianta retentar).
+ * Mensagem fora do contrato é rejeitada sem reenfileirar e também termina na DLQ, sem gerar registro; como o
+ * retry do contêiner trata todas as exceções igualmente, isso só acontece depois das mesmas tentativas.
  * Mensagem repetida (reenvio do outbox, reentrega do broker) é confirmada sem criar outro registro.
  */
 @Component

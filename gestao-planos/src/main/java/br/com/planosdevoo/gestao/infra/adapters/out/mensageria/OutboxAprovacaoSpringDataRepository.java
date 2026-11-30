@@ -22,10 +22,16 @@ public interface OutboxAprovacaoSpringDataRepository extends JpaRepository<Outbo
     int registrarSeAusente(@Param("eventoId") String eventoId, @Param("planoId") Long planoId,
                            @Param("versao") int versao, @Param("tipo") String tipo, @Param("payload") String payload);
 
+    /**
+     * Volta a linha para PENDENTE (mesmo eventoId). {@code publicada_em} é limpo porque a restrição
+     * {@code ck_outbox_publicada} exige que ele só esteja preenchido em PUBLICADA; o retransmissor o preenche
+     * de novo quando o broker confirmar o novo envio.
+     */
     @Modifying
     @Transactional
     @Query(value = """
-            UPDATE outbox_aprovacao SET estado = 'PENDENTE', proxima_tentativa_em = now(), reenvios = reenvios + 1
+            UPDATE outbox_aprovacao SET estado = 'PENDENTE', publicada_em = NULL, proxima_tentativa_em = now(),
+                                        reenvios = reenvios + 1
             WHERE evento_id = CAST(:eventoId AS uuid)
             """, nativeQuery = true)
     int solicitarReenvio(@Param("eventoId") String eventoId);
